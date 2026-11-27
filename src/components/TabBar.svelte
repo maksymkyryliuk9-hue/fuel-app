@@ -1,0 +1,37 @@
+<script>
+  import Icon from './Icon.svelte';
+  import { ui, t } from '../lib/ui.svelte.js';
+
+  const TABS = [
+    { k: 'fuel', icon: 'flame' },
+    { k: 'stats', icon: 'gauge' },
+    { k: 'trends', icon: 'trend' },
+    { k: 'settings', icon: 'sliders' }
+  ];
+  const idx = $derived(TABS.findIndex((x) => x.k === ui.tab));
+</script>
+
+<nav aria-label={t('nav.main')} class:away={!!ui.sheet} inert={!!ui.sheet}>
+  <span class="pill" style="transform: translateX({idx * 100}%)"></span>
+  {#each TABS as tab (tab.k)}
+    <button aria-current={ui.tab === tab.k ? 'page' : undefined} class:on={ui.tab === tab.k} onclick={() => (ui.tab = tab.k)}>
+      <Icon name={tab.icon} size={22} stroke={2} />
+      <span>{t('tab.' + tab.k)}</span>
+    </button>
+  {/each}
+</nav>
+
+<style>
+  nav {
+    position: fixed; left: 50%; bottom: calc(14px + var(--safe-bottom)); z-index: 30; width: min(540px, calc(100% - 20px));
+    transform: translateX(-50%); height: 68px; padding: 6px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: rgba(24, 24, 27, 0.92); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border: 1px solid var(--line); border-radius: 999px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+    transition: transform 0.4s var(--ease), opacity 0.3s;
+  }
+  nav.away { transform: translate(-50%, 140%); opacity: 0; }
+  .pill { position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc(25% - 3px); border-radius: 999px; background: rgba(200, 245, 60, 0.14); border: 1px solid rgba(200, 245, 60, 0.35); transition: transform 0.5s var(--ease); }
+  button { position: relative; min-height: 54px; border: 0; background: transparent; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; transition: color 0.3s; }
+  button.on { color: var(--accent); }
+  button span { font-family: var(--label); font-size: 0.6875em; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+</style>

@@ -1,0 +1,57 @@
+<script>
+  import Fuel from './screens/Fuel.svelte';
+  import Stats from './screens/Stats.svelte';
+  import Trends from './screens/Trends.svelte';
+  import Settings from './screens/Settings.svelte';
+  import TabBar from './components/TabBar.svelte';
+  import EditorSheet from './sheets/EditorSheet.svelte';
+  import WeekSheet from './sheets/WeekSheet.svelte';
+  import AddFoodSheet from './sheets/AddFoodSheet.svelte';
+  import { db } from './lib/store.svelte.js';
+  import { ui, reducedMotion } from './lib/ui.svelte.js';
+
+  const FONTS = {
+    manrope: "'Manrope Variable', system-ui, sans-serif",
+    inter: "'Inter Variable', system-ui, sans-serif",
+    system: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif",
+    dm: "'DM Sans Variable', system-ui, sans-serif"
+  };
+  const SCALE = { S: 0.9, M: 1, L: 1.1, XL: 1.2 };
+
+  // Settings live as CSS variables on <html>, so changing one restyles without re-rendering components.
+  $effect(() => {
+    const r = document.documentElement;
+    const s = db.settings;
+    const body = FONTS[s.font] || FONTS.manrope;
+    r.style.setProperty('--body', body);
+    r.style.setProperty('--label', s.labelFont === 'body' ? body : "'Oswald Variable', 'Arial Narrow', sans-serif");
+    const wide = s.titleStyle !== 'condensed';
+    r.style.setProperty('--title', wide ? "'Archivo Variable', 'Unbounded Variable', 'Arial Black', sans-serif" : "'Oswald Variable', 'Arial Narrow', sans-serif");
+    r.style.setProperty('--title-stretch', wide ? '125%' : '100%');
+    r.style.setProperty('--title-weight', wide ? '900' : '700');
+    r.style.setProperty('--title-size', wide ? (s.lang === 'ru' ? '2em' : '2.375em') : '3em');
+    r.style.setProperty('--title-track', wide ? '0' : '-0.01em');
+    r.style.fontSize = 16 * (SCALE[s.size] || 1) + 'px';
+    r.lang = s.lang;
+    r.classList.toggle('reduce', reducedMotion());
+  });
+</script>
+
+<div class="app" inert={!!ui.sheet}>
+  <Fuel active={ui.tab === 'fuel'} />
+  <Stats active={ui.tab === 'stats'} />
+  <Trends active={ui.tab === 'trends'} />
+  <Settings active={ui.tab === 'settings'} />
+</div>
+
+<TabBar />
+
+{#if ui.sheet?.kind === 'edit' || ui.sheet?.kind === 'weigh'}
+  {#key ui.sheet}<EditorSheet opts={ui.sheet} />{/key}
+{:else if ui.sheet?.kind === 'week'}
+  <WeekSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'add'}
+  <AddFoodSheet opts={ui.sheet} />
+{/if}
+
+{#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}

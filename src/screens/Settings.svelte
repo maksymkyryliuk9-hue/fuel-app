@@ -1,0 +1,172 @@
+<script>
+  import Screen from '../components/Screen.svelte';
+  import Seg from '../components/Seg.svelte';
+  import Icon from '../components/Icon.svelte';
+  import { db, exportBackup, importBackup, eraseAll, VERSION } from '../lib/store.svelte.js';
+  import { t, toast, osReducedMotion } from '../lib/ui.svelte.js';
+  import { LANGS } from '../lib/i18n.js';
+  import { iso } from '../lib/dates.js';
+
+  let { active } = $props();
+  const s = $derived(db.settings);
+
+  const FONTS = [
+    { id: 'manrope', name: 'Manrope', stack: "'Manrope Variable', system-ui, sans-serif" },
+    { id: 'inter', name: 'Inter', stack: "'Inter Variable', system-ui, sans-serif" },
+    { id: 'system', name: 'SF Pro', stack: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif" },
+    { id: 'dm', name: 'DM Sans', stack: "'DM Sans Variable', system-ui, sans-serif" }
+  ];
+  const SIZES = ['S', 'M', 'L', 'XL'];
+
+  async function doExport() {
+    const text = exportBackup();
+    const name = `fuel-backup-${iso()}.json`;
+    const file = new File([text], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (e) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  let fileInput;
+  async function doImport(e) {
+    const f = e.currentTarget.files?.[0];
+    if (!f) return;
+    const ok = importBackup(await f.text());
+    toast(ok ? t('settings.importDone') : t('settings.importFail'));
+    e.currentTarget.value = '';
+  }
+
+  function doErase() {
+    if (confirm(t('settings.resetConfirm'))) eraseAll();
+  }
+</script>
+
+<Screen {active} label={t('tab.settings')}>
+  <header class="titles rise" style="--i:0">
+    <p class="eyebrow-top">{t('settings.eyebrow')}</p>
+    <h1 class="page-title">{t('tab.settings')}</h1>
+  </header>
+
+  <h2 class="section rise" style="--i:1"><span class="num">01</span><span class="rule"></span><span>{t('settings.text')}</span></h2>
+  <section class="card rise" style="--i:1" aria-label={t('settings.size')}>
+    <div class="card-body">
+      <div class="between"><span class="label h">{t('settings.size')}</span><span class="label muted">{{ S: 90, M: 100, L: 110, XL: 120 }[s.size]}%</span></div>
+      <Seg options={SIZES.map((k, i) => ({ value: k, label: 'Aa', aria: t('settings.sizeAria', { size: k }), style: `text-transform:none; font-family:var(--body); font-weight:800; font-size:${0.75 + i * 0.15}em` }))} value={s.size} onchange={(v) => (db.settings.size = v)} label={t('settings.size')} />
+      <div class="preview">
+        <span class="pv label">{t('settings.preview', { pct: 61 })}</span>
+        <span class="note">{t('settings.previewSub')}</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card list rise" style="--i:2" aria-label={t('settings.bodyFont')}>
+    <span class="label h lh">{t('settings.bodyFont')}</span>
+    {#each FONTS as f (f.id)}
+      <button class="opt" aria-pressed={s.font === f.id} onclick={() => (db.settings.font = f.id)}>
+        <span class="optt"><span style="font-family:{f.stack}" class="fname">{f.name}</span><span class="note">{t('settings.font.' + f.id)}</span></span>
+        <span class="radio" class:on={s.font === f.id}>{#if s.font === f.id}<Icon name="check" size={14} stroke={3} />{/if}</span>
+      </button>
+    {/each}
+  </section>
+
+  <section class="card rise" style="--i:3" aria-label={t('settings.pageTitles')}>
+    <div class="card-body">
+      <span class="label h">{t('settings.pageTitles')}</span>
+      <div class="grid2">
+        {#each [['wide', "'Archivo Variable', 'Unbounded Variable', sans-serif", '125%', 900], ['condensed', "'Oswald Variable', sans-serif", '100%', 700]] as [k, fam, st, wt] (k)}
+          <button class="pick" aria-pressed={s.titleStyle === k} onclick={() => (db.settings.titleStyle = k)}>
+            <span style="font-family:{fam}; font-stretch:{st}; font-weight:{wt}" class="pick-big">{t('tab.fuel')}</span>
+            <span class="note">{t('settings.title.' + k)}</span>
+          </button>
+        {/each}
+      </div>
+      <span class="label h">{t('settings.labels')}</span>
+      <Seg options={[{ value: 'oswald', label: t('settings.labels.oswald') }, { value: 'body', label: t('settings.labels.body') }]} value={s.labelFont} onchange={(v) => (db.settings.labelFont = v)} label={t('settings.labels')} />
+    </div>
+  </section>
+
+  <h2 class="section rise" style="--i:4"><span class="num">02</span><span class="rule"></span><span>{t('settings.motion')}</span></h2>
+  <section class="card rise" style="--i:4" aria-label={t('settings.motion')}>
+    <div class="card-body">
+      <Seg options={['auto', 'full', 'reduced'].map((m) => ({ value: m, label: t('settings.motion.' + m) }))} value={s.motion} onchange={(v) => (db.settings.motion = v)} label={t('settings.motion')} />
+      <p class="note">
+        {s.motion === 'auto'
+          ? t('settings.motion.noteAuto', { state: t(osReducedMotion() ? 'settings.motion.off' : 'settings.motion.on') })
+          : t('settings.motion.note' + (s.motion === 'full' ? 'Full' : 'Reduced'))}
+      </p>
+    </div>
+  </section>
+
+  <h2 class="section rise" style="--i:5"><span class="num">03</span><span class="rule"></span><span>{t('settings.language')}</span></h2>
+  <section class="card list rise" style="--i:5" aria-label={t('settings.language')}>
+    {#each Object.entries(LANGS) as [code, name] (code)}
+      <button class="opt" aria-pressed={s.lang === code} lang={code} onclick={() => (db.settings.lang = code)}>
+        <span class="label fname up">{name}</span>
+        {#if s.lang === code}<span class="check"><Icon name="check" size={20} stroke={2.6} /></span>{/if}
+      </button>
+    {/each}
+  </section>
+
+  <h2 class="section rise" style="--i:6"><span class="num">04</span><span class="rule"></span><span>{t('settings.data')}</span></h2>
+  <section class="card rise" style="--i:6" aria-label={t('settings.data')}>
+    <div class="card-body">
+      <p class="note">{t('settings.storageNote')}</p>
+      <div class="grid2">
+        <button class="btn small" onclick={doExport}><Icon name="download" size={16} />{t('settings.export')}</button>
+        <button class="btn small" onclick={() => fileInput.click()}><Icon name="upload" size={16} />{t('settings.import')}</button>
+      </div>
+      <input bind:this={fileInput} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onchange={doImport} />
+      <label class="field">
+        <span class="label h">{t('settings.accessCode')}</span>
+        <input type="password" autocomplete="off" bind:value={db.settings.accessCode} />
+        <span class="note">{t('settings.accessCodeHelp')}</span>
+      </label>
+      <button class="btn small danger" onclick={doErase}>{t('settings.reset')}</button>
+    </div>
+  </section>
+
+  <h2 class="section rise" style="--i:7"><span class="num">05</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
+  <div class="grid3 rise" style="--i:7">
+    {#each ['accent', 'units', 'sync'] as k (k)}
+      <div class="dashed soon"><span class="label h">{t('settings.next.' + k)}</span><span class="note">{t('settings.next.' + k + 'Sub')}</span></div>
+    {/each}
+  </div>
+  <p class="note ver">{t('settings.version', { v: VERSION })}</p>
+</Screen>
+
+<style>
+  .titles { display: flex; flex-direction: column; gap: 6px; }
+  .h { font-size: 1em; font-weight: 600; text-transform: uppercase; }
+  .preview { background: var(--bg); border: 1px solid var(--line); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+  .pv { font-size: 1.5em; font-weight: 700; text-transform: uppercase; line-height: 1; }
+  .list { padding: 4px 16px; display: flex; flex-direction: column; }
+  .lh { padding: 12px 0 6px; }
+  .opt { min-height: 56px; padding: 8px 0; border: 0; border-top: 1px solid var(--line); background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+  .list .opt:first-of-type:not(:nth-child(2)) { border-top: 0; }
+  .optt { display: flex; flex-direction: column; gap: 2px; }
+  .fname { font-size: 1.0625em; font-weight: 700; }
+  .up { text-transform: uppercase; font-weight: 600; }
+  .radio { width: 24px; height: 24px; border-radius: 12px; border: 2px solid var(--line-2); display: inline-flex; align-items: center; justify-content: center; color: var(--accent-ink); flex-shrink: 0; transition: background-color 0.3s, border-color 0.3s; }
+  .radio.on { background: var(--accent); border-color: var(--accent); }
+  .check { color: var(--accent); display: inline-flex; }
+  .pick { min-height: 68px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: border-color 0.3s; }
+  .pick[aria-pressed='true'] { border-color: var(--accent); }
+  .pick-big { font-size: 1.25em; text-transform: uppercase; line-height: 1; }
+  .small { min-height: 48px; font-size: 0.8125em; padding: 0 12px; }
+  .danger { color: var(--warn-text); border-color: rgba(229, 25, 95, 0.5); }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; }
+  .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }
+  .soon .h { font-size: 0.9375em; color: var(--text); }
+  .ver { text-align: center; }
+</style>

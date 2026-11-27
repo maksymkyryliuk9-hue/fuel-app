@@ -1,0 +1,188 @@
+// App state, persisted on the device. The storage adapter is swappable so a sync backend
+// (e.g. Supabase) can replace or mirror `localAdapter` later without touching the UI.
+import { DEFAULT_PROFILE, maintenance, targets } from './calc.js';
+import { iso } from './dates.js';
+
+const KEY = 'fuel.v1';
+export const VERSION = '1.0.0';
+
+export const localAdapter = {
+  load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  save(data) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(data));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  clear() {
+    try {
+      localStorage.removeItem(KEY);
+    } catch {}
+  }
+};
+
+export const DEFAULT_SETTINGS = {
+  lang: 'en',
+  size: 'M',
+  font: 'manrope',
+  titleStyle: 'wide',
+  labelFont: 'oswald',
+  motion: 'auto',
+  accessCode: ''
+};
+
+function fresh() {
+  const profile = { ...DEFAULT_PROFILE };
+  return {
+    v: 1,
+    profile,
+    settings: { ...DEFAULT_SETTINGS },
+    days: {},
+    weights: [],
+    changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
+    recent: [],
+    setupDone: false
+  };
+}
+
+/** Accept only data shaped like ours; fill anything missing from defaults. */
+export function normalise(data) {
+  if (!data || typeof data !== 'object' || data.v !== 1) return null;
+  const base = fresh();
+  return {
+    v: 1,
+    profile: { ...base.profile, ...(data.profile || {}) },
+    settings: { ...base.settings, ...(data.settings || {}) },
+    days: data.days && typeof data.days === 'object' ? data.days : {},
+    weights: Array.isArray(data.weights) ? data.weights : [],
+    changes: Array.isArray(data.changes) ? data.changes : base.changes,
+    recent: Array.isArray(data.recent) ? data.recent.slice(0, 12) : [],
+    setupDone: !!data.setupDone
+  };
+}
+
+let adapter = localAdapter;
+const initial = normalise(adapter.load()) || fresh();
+if (!initial.setupDone && typeof navigator !== 'undefined' && navigator.language?.startsWith('ru') && !adapter.load()) {
+  initial.settings.lang = 'ru';
+}
+
+export const db = $state(initial);
+
+// Debounced save. Snapshots only the persisted data, so UI state never triggers writes.
+let timer;
+$effect.root(() => {
+  $effect(() => {
+    const snap = $state.snapshot(db);
+    clearTimeout(timer);
+    timer = setTimeout(() => adapter.save(snap), 250);
+  });
+});
+
+if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+  navigator.storage.persist().catch(() => {});
+}
+
+export function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+/* ---------- food log ---------- */
+
+export function dayItems(date) {
+  return db.days[date] || [];
+}
+
+export function addItem(date, item) {
+  const it = { id: uid(), ...item };
+  if (!db.days[date]) db.days[date] = [];
+  db.days[date].push(it);
+  if (it.source === 'catalogue' && it.product) {
+    db.recent = [it.product, ...db.recent.filter((p) => p.code !== it.product.code)].slice(0, 12);
+  }
+  return it.id;
+}
+
+export function updateItem(date, id, patch) {
+  const list = db.days[date];
+  const it = list?.find((x) => x.id === id);
+  if (it) Object.assign(it, patch);
+}
+
+export function removeItem(date, id) {
+  const list = db.days[date];
+  if (!list) return;
+  const i = list.findIndex((x) => x.id === id);
+  if (i >= 0) list.splice(i, 1);
+  if (!list.length) delete db.days[date];
+}
+
+/* ---------- profile, weights, plan changes ---------- */
+
+export function setProfileField(field, value) {
+  const from = db.profile[field];
+  if (from === value) return;
+  db.profile[field] = value;
+  db.changes.push({ date: iso(), kind: 'field', field, from, to: value, kcal: targets(db.profile).kcal });
+}
+
+export function setMode(mode) {
+  if (db.profile.mode === mode) return;
+  db.profile.mode = mode;
+  db.changes.push({ date: iso(), kind: 'mode', mode, kcal: targets(db.profile).kcal });
+}
+
+export function applyAdjust(delta) {
+  db.profile.adjust = (db.profile.adjust || 0) + delta;
+  db.changes.push({ date: iso(), kind: 'adjust', delta, kcal: targets(db.profile).kcal });
+}
+
+export function resetAdjust() {
+  if (!db.profile.adjust) return;
+  db.profile.adjust = 0;
+  db.changes.push({ date: iso(), kind: 'adjustReset', kcal: targets(db.profile).kcal });
+}
+
+export function logWeight(date, kg, bf) {
+  const i = db.weights.findIndex((w) => w.date === date);
+  const entry = { date, kg, ...(bf != null ? { bf } : {}) };
+  if (i >= 0) db.weights[i] = { ...db.weights[i], ...entry };
+  else db.weights.push(entry);
+  db.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/* ---------- backup ---------- */
+
+export function exportBackup() {
+  return JSON.stringify({ app: 'fuel-tracker', exportedAt: new Date().toISOString(), ...$state.snapshot(db) }, null, 1);
+}
+
+export function importBackup(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (parsed?.app !== 'fuel-tracker') return false;
+  const next = normalise(parsed);
+  if (!next) return false;
+  Object.assign(db, next);
+  return true;
+}
+
+export function eraseAll() {
+  adapter.clear();
+  const next = fresh();
+  next.settings.lang = db.settings.lang;
+  Object.assign(db, next);
+}
