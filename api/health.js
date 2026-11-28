@@ -8,6 +8,8 @@ export default function handler(req, res) {
     anthropicKeyLooksValid: /^sk-ant-[A-Za-z0-9_-]{20,}$/.test(key.trim()),
     anthropicKeyHasWhitespace: key.length > 0 && key !== key.trim(),
     accessCodeSet: !!process.env.APP_ACCESS_CODE,
+    // Names only (never values) of variables that look like an access code, to catch a misspelt name.
+    accessLikeNames: Object.keys(process.env).filter((k) => /access|code/i.test(k) && !/^(VERCEL|NODE|npm_|AWS_)/i.test(k)).map((k) => JSON.stringify(k)),
     environment: process.env.VERCEL_ENV || 'local'
   });
 }
