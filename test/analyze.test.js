@@ -86,3 +86,16 @@ describe('analyze function', () => {
     delete process.env.APP_ACCESS_CODE;
   });
 });
+
+describe('access code variable names', () => {
+  it('accepts APP_ACCESS_KEY as well as APP_ACCESS_CODE', async () => {
+    process.env.APP_ACCESS_KEY = 'open-sesame';
+    const denied = mockRes();
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))(req({ image: IMG }), denied);
+    expect(denied.code).toBe(401);
+    const ok = mockRes();
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))({ ...req({ image: IMG }), headers: { 'x-access-code': ' open-sesame ' } }, ok);
+    expect(ok.code).toBe(200);
+    delete process.env.APP_ACCESS_KEY;
+  });
+});

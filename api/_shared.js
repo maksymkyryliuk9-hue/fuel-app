@@ -1,10 +1,15 @@
 import { timingSafeEqual } from 'node:crypto';
 
-/** Optional shared secret: when APP_ACCESS_CODE is set, requests must send it in x-access-code. */
+/** The shared secret, under either accepted variable name. */
+export function accessCode() {
+  return (process.env.APP_ACCESS_CODE || process.env.APP_ACCESS_KEY || '').trim();
+}
+
+/** Optional shared secret: when set, requests must send it in the x-access-code header. */
 export function checkAccess(req, res) {
-  const expected = process.env.APP_ACCESS_CODE;
+  const expected = accessCode();
   if (!expected) return true;
-  const got = String(req.headers['x-access-code'] || '');
+  const got = String(req.headers['x-access-code'] || '').trim();
   const a = Buffer.from(got);
   const b = Buffer.from(expected);
   if (a.length === b.length && timingSafeEqual(a, b)) return true;

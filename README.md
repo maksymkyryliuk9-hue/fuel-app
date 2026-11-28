@@ -27,7 +27,7 @@ Everything you log stays in the browser's storage on your phone; nothing is sent
 | Name | Required | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, scanning shows "not set up yet". |
-| `APP_ACCESS_CODE` | recommended | Any passphrase. When set, the server functions reject requests without it, so nobody else can spend your API credit. Enter the same code in the app under Settings → Data. |
+| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | recommended | Any passphrase. When set, the server functions reject requests without it, so nobody else can spend your API credit. Enter the same code in the app under Settings → Data. |
 
 ## Install on a phone
 
