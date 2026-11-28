@@ -33,14 +33,15 @@ Write the title, item names and notes in {LANG}.`;
 
 let client;
 function getClient() {
-  client ||= new Anthropic();
+  // Trim stray spaces or line breaks that often sneak in when a key is pasted into a dashboard.
+  client ||= new Anthropic({ apiKey: (process.env.ANTHROPIC_API_KEY || '').trim() });
   return client;
 }
 
 export function createHandler(clientFactory = getClient) {
   return async function handler(req, res) {
     if (!method(req, res, 'POST') || !checkAccess(req, res)) return;
-    if (!process.env.ANTHROPIC_API_KEY && clientFactory === getClient) return res.status(503).json({ error: 'not_configured' });
+    if (!process.env.ANTHROPIC_API_KEY?.trim() && clientFactory === getClient) return res.status(503).json({ error: 'not_configured' });
 
     const image = typeof req.body?.image === 'string' ? req.body.image : '';
     const lang = req.body?.lang === 'ru' ? 'Russian' : 'English';
@@ -97,7 +98,8 @@ export function createHandler(clientFactory = getClient) {
         notes: out.notes
       });
     } catch (e) {
-      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'not_configured' });
+      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key' });
+      if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key' });
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'busy' });
       if (e instanceof Anthropic.BadRequestError) return res.status(400).json({ error: 'bad_image' });
       if (e instanceof Anthropic.APIError) return res.status(502).json({ error: 'model_error' });

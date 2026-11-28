@@ -21,6 +21,7 @@
     const c = e?.code;
     if (c === 'offline' || c === 'network') return t('add.offline');
     if (c === 'not_configured') return t('add.notConfigured');
+    if (c === 'bad_key') return t('add.badKey');
     if (c === 'access_code') return t('add.needCode');
     return t('add.scanError');
   }
