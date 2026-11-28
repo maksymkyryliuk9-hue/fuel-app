@@ -98,10 +98,14 @@ export function createHandler(clientFactory = getClient) {
         notes: out.notes
       });
     } catch (e) {
-      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key' });
-      if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key' });
+      // Log the API's own error type and message (never the key) so Vercel's logs show the cause.
+      if (e instanceof Anthropic.APIError) console.error('anthropic', e.status, e.error?.error?.type, e.error?.error?.message);
+      const detail = String(e?.error?.error?.message || '').slice(0, 200);
+      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key', status: 401, detail });
+      if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key', status: 403, detail });
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'busy' });
-      if (e instanceof Anthropic.BadRequestError) return res.status(400).json({ error: 'bad_image' });
+      if (e instanceof Anthropic.BadRequestError && /credit|billing|balance/i.test(detail)) return res.status(402).json({ error: 'no_credit', detail });
+      if (e instanceof Anthropic.BadRequestError) return res.status(400).json({ error: 'bad_image', detail });
       if (e instanceof Anthropic.APIError) return res.status(502).json({ error: 'model_error' });
       return res.status(500).json({ error: 'server_error' });
     }
