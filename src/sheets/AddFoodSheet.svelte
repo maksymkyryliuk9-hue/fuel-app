@@ -24,7 +24,16 @@
     if (c === 'bad_key') return t('add.badKey');
     if (c === 'no_credit') return t('add.noCredit');
     if (c === 'access_code') return t('add.needCode');
+    if (c === 'limit' && e.data?.scope === 'catalogue') return t('add.limitSearch');
+    if (c === 'limit') return t('add.limitScan', { n: e.data?.limit ?? '', time: resetTime(e.data?.resetAt) });
     return t('add.scanError');
+  }
+
+  /** When the free scans come back, in local time (the server resets at midnight UTC). */
+  function resetTime(at) {
+    const d = new Date(at);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleTimeString(db.settings.lang === 'ru' ? 'ru-RU' : 'en-IE', { hour: '2-digit', minute: '2-digit' });
   }
 
   function log(entry) {

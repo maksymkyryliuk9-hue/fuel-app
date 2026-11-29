@@ -15,19 +15,35 @@ Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor
 
 ## Data and privacy
 
-Everything you log stays in the browser's storage on your phone; nothing is sent to a server except a meal photo when you scan one (to `/api/analyze`) and catalogue searches (to `/api/catalogue`). Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
+Everything you log stays in the browser's storage on your phone; nothing is sent to a server except a meal photo when you scan one (to `/api/analyze`) and catalogue searches (to `/api/catalogue`), each with an anonymous install ID used only for rate limits. Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
 
 ## Server functions (Vercel)
 
 - `api/analyze.js`: sends the resized photo to Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) and returns items, grams, kcal and macros.
 - `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g.
+- `api/usage.js`: owner-only daily scan counts and token totals per model (`GET /api/usage?days=30` with the `x-access-code` header), for working out what a scan costs.
+- `api/health.js`: configuration check (yes/no only, never values), including which rate limiter is active and whether the server is open to the public.
+
+### Limits and access
+
+Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. The owner's access code skips all limits.
+
+- **With Upstash Redis connected**, limits are shared across all server instances and the app is open to anyone, within the limits.
+- **Without it**, limits only apply per instance, so if `APP_ACCESS_CODE` is set the server stays locked to the code as before. Check `/api/health` → `publicAccess`.
+- Set a monthly spend limit in the Anthropic Console as the last line of defence.
 
 ### Environment variables (Vercel → Project → Settings → Environment Variables)
 
 | Name | Required | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, scanning shows "not set up yet". |
-| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | recommended | Any passphrase. When set, the server functions reject requests without it, so nobody else can spend your API credit. Enter the same code in the app under Settings → Data. |
+| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | recommended | Owner passphrase. Enter the same code in the app under Settings → Data to skip all limits and read `/api/usage`. Until Upstash is connected, it also locks the server to people who know it. |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | for public use | Added automatically when you connect Upstash Redis from the Vercel Marketplace. Holds the rate-limit counters and usage totals. |
+| `SCAN_DAILY_LIMIT` / `SCAN_DAILY_IP_LIMIT` | no | Free photo scans per device per day (default 10) and per IP (default 40). Resets at midnight UTC. |
+| `CATALOGUE_MINUTE_LIMIT` / `CATALOGUE_MINUTE_IP_LIMIT` | no | Catalogue searches per minute per device (default 60) and per IP (default 300). |
+| `CORS_ORIGINS` | no | Extra comma-separated origins allowed to call `/api/analyze`. The native app's `capacitor://localhost` and `https://localhost` are always allowed. |
+
+For a native build, set `VITE_API_BASE` to the deployed URL (e.g. `https://your-app.vercel.app`) at build time; the web app leaves it empty and calls its own origin.
 
 ## Install on a phone
 

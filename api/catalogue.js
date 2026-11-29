@@ -1,7 +1,7 @@
 // Store catalogue search backed by Open Food Facts (open database of product labels).
 // 1. Find products sold at the chosen store in Ireland (falls back to the same store elsewhere).
 // 2. Fetch label nutrition for the top matches in parallel.
-import { checkAccess, method } from './_shared.js';
+import { cors, guard, method, RULES } from './_shared.js';
 
 const UA = 'FuelTracker/1.0 (personal calorie tracker; contact via app owner)';
 const STORES = { lidl: 'lidl', tesco: 'tesco', dunnes: 'dunnes-stores', aldi: 'aldi', supervalu: 'supervalu' };
@@ -10,10 +10,12 @@ const MAX = 12;
 export const config = { maxDuration: 20 };
 
 export default async function handler(req, res) {
-  if (!method(req, res, 'GET') || !checkAccess(req, res)) return;
+  // Product data is public and cached at the edge, so any origin may read it.
+  if (cors(req, res, { open: true }) || !method(req, res, 'GET')) return;
   const q = clean(req.query.q);
   const tag = STORES[req.query.store] || STORES.lidl;
   if (q.length < 2) return res.status(400).json({ error: 'query_too_short' });
+  if (!(await guard(req, res, RULES.catalogue))) return;
 
   try {
     let codes = await search(`${q} stores:${tag} countries:"en:ireland"`);

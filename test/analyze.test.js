@@ -1,12 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
 import { createHandler } from '../api/analyze.js';
+import { _resetMemory } from '../api/_shared.js';
+
+beforeEach(() => _resetMemory());
 
 function mockRes() {
   const r = { code: 0, body: null, headers: {} };
   r.status = (c) => ((r.code = c), r);
   r.json = (o) => ((r.body = o), r);
   r.setHeader = (k, v) => (r.headers[k] = v);
+  r.end = () => r;
   return r;
 }
 
@@ -37,7 +41,8 @@ const apiMessage = (text, stop = 'end_turn') => ({
   content: [{ type: 'text', text }], stop_reason: stop, stop_sequence: null,
   usage: { input_tokens: 10, output_tokens: 10 }
 });
-const req = (body) => ({ method: 'POST', headers: {}, body });
+const DEVICE = 'test-device-0123456789';
+const req = (body) => ({ method: 'POST', headers: { 'x-device-id': DEVICE }, body });
 const IMG = Buffer.from('fake-jpeg-bytes').toString('base64');
 
 describe('analyze function', () => {

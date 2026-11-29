@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { checkAccess, method } from './_shared.js';
+import { cors, guard, method, recordUsage, refund, RULES } from './_shared.js';
 
 export const config = { maxDuration: 60 };
 
@@ -40,16 +40,19 @@ function getClient() {
 
 export function createHandler(clientFactory = getClient) {
   return async function handler(req, res) {
-    if (!method(req, res, 'POST') || !checkAccess(req, res)) return;
+    if (cors(req, res) || !method(req, res, 'POST')) return;
     if (!process.env.ANTHROPIC_API_KEY?.trim() && clientFactory === getClient) return res.status(503).json({ error: 'not_configured' });
 
+    // Check the photo before the rate limit, so a bad upload doesn't use up one of the day's scans.
     const image = typeof req.body?.image === 'string' ? req.body.image : '';
     const lang = req.body?.lang === 'ru' ? 'Russian' : 'English';
     if (!image || image.length > MAX_B64 || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 200))) {
       return res.status(400).json({ error: 'bad_image' });
     }
+    if (!(await guard(req, res, RULES.scan))) return;
 
     try {
+      const started = Date.now();
       const response = await clientFactory().beta.messages.create({
         model: 'claude-opus-5-5',
         max_tokens: 16000,
@@ -67,6 +70,9 @@ export function createHandler(clientFactory = getClient) {
           }
         ]
       });
+
+      // Token counts per scan feed the daily usage totals (see /api/usage), which set the subscription price.
+      await recordUsage({ model: response.model, usage: response.usage, stop: response.stop_reason, ms: Date.now() - started, owner: req.owner });
 
       // Check why the model stopped before reading the JSON: a refusal or a cut-off reply has none.
       if (response.stop_reason === 'refusal') return res.status(422).json({ error: 'refused' });
@@ -101,6 +107,8 @@ export function createHandler(clientFactory = getClient) {
       // Log the API's own error type and message (never the key) so Vercel's logs show the cause.
       if (e instanceof Anthropic.APIError) console.error('anthropic', e.status, e.error?.error?.type, e.error?.error?.message);
       const detail = String(e?.error?.error?.message || '').slice(0, 200);
+      // The photo never got analysed, so the scan shouldn't count against today's limit.
+      await refund(req);
       if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key', status: 401, detail });
       if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key', status: 403, detail });
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'busy' });
