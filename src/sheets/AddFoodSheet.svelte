@@ -1,21 +1,25 @@
 <script>
+  // Log food. Opens on the hub (Search · Barcode · Photo · Quick add, repeats, saved meals, weigh-in);
+  // each way in is its own view with a way back. The meal chips apply to every view.
+  import { tick, untrack } from 'svelte';
   import Sheet from '../components/Sheet.svelte';
-  import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
+  import Hub from './add/Hub.svelte';
+  import SearchView from './add/SearchView.svelte';
+  import BarcodeView from './add/BarcodeView.svelte';
+  import PhotoView from './add/PhotoView.svelte';
+  import QuickView from './add/QuickView.svelte';
   import { db, addItem } from '../lib/store.svelte.js';
-  import { ui, t, fmt, toast, closeSheet } from '../lib/ui.svelte.js';
-  import { analyzePhoto, searchCatalogue } from '../lib/api.js';
-  import { photoToJpegBase64 } from '../lib/image.js';
+  import { ui, t, toast, closeSheet } from '../lib/ui.svelte.js';
   import { mealFor, nowHM } from '../lib/dates.js';
-  import { macroKcal } from '../lib/calc.js';
 
-  import { untrack } from 'svelte';
   let { opts } = $props();
   const o = untrack(() => opts);
-  let tab = $state(o.tab || 'scan');
+  const VIEWS = ['hub', 'search', 'barcode', 'photo', 'quick'];
+  let view = $state(VIEWS.includes(o.view) ? o.view : 'hub');
   let meal = $state(o.meal || mealFor());
   const MEALS = ['breakfast', 'lunch', 'snack', 'dinner'];
-  const int = (n) => fmt().int(n);
+  let body = $state();
 
   function errorText(e) {
     const c = e?.code;
@@ -40,271 +44,55 @@
     addItem(ui.date, { meal, time: ui.date === ui.today ? nowHM() : '12:00', ...entry });
   }
 
-  /* ---------------- photo ---------------- */
-  let scan = $state({ status: 'idle', preview: '', result: null, error: '' });
-  let camInput = $state();
-  let libInput = $state();
-
-  async function onPhoto(e) {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = '';
-    if (!file) return;
-    try {
-      const { base64, preview } = await photoToJpegBase64(file);
-      scan = { status: 'busy', preview, result: null, error: '' };
-      const result = await analyzePhoto(base64, db.settings.lang);
-      scan = { status: 'done', preview, result, error: '' };
-    } catch (err) {
-      scan = { ...scan, status: 'error', error: errorText(err) };
-    }
+  /** Confirm one food was logged; `close` ends the sheet (photo, quick add), otherwise keep adding. */
+  function added(close) {
+    toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
+    if (close) closeSheet();
   }
 
-  function addScan() {
-    const r = scan.result;
-    const base = { kcal: r.total.kcal, p: r.total.protein, c: r.total.carbs, f: r.total.fat };
-    log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items });
-    toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
+  /** Several foods at once (saved meal, repeat of yesterday): confirm and close. */
+  function addedMany(n) {
+    toast(t('add.addedMany', { items: t('pl.items', { n }), meal: t('meal.' + meal) }));
     closeSheet();
   }
 
-  /* ---------------- catalogue ---------------- */
-  const STORES = [
-    { value: 'lidl', label: 'Lidl IE' },
-    { value: 'tesco', label: 'Tesco IE' },
-    { value: 'dunnes', label: 'Dunnes' },
-    { value: 'aldi', label: 'Aldi IE' },
-    { value: 'supervalu', label: 'SuperValu' }
-  ];
-  let store = $state('lidl');
-  let q = $state('');
-  let cat = $state({ status: 'idle', products: [], broadened: false, error: '' });
-  let openCode = $state(null);
-  let grams = $state('100');
-  let addedCodes = $state([]);
-  let searchTimer;
-  let seq = 0;
-
-  $effect(() => {
-    const query = q.trim();
-    const s = store;
-    clearTimeout(searchTimer);
-    if (query.length < 2) {
-      cat = { status: 'idle', products: [], broadened: false, error: '' };
-      return;
-    }
-    cat = { status: 'busy', products: untrack(() => cat.products), broadened: false, error: '' };
-    const my = ++seq;
-    searchTimer = setTimeout(async () => {
-      try {
-        const r = await searchCatalogue(query, s);
-        if (my === seq) cat = { status: 'done', products: r.products, broadened: r.broadened, error: '' };
-      } catch (e) {
-        if (my === seq) cat = { status: 'error', products: [], broadened: false, error: errorText(e) };
-      }
-    }, 400);
-    return () => clearTimeout(searchTimer);
-  });
-
-  const list = $derived(q.trim().length >= 2 ? cat.products : db.recent);
-  const storeLabel = $derived(STORES.find((s) => s.value === store).label);
-
-  function expand(p) {
-    openCode = openCode === p.code ? null : p.code;
-    grams = String(p.servingG || 100);
-  }
-
-  function addProduct(p) {
-    const g = parseFloat(String(grams).replace(',', '.'));
-    if (!Number.isFinite(g) || g <= 0 || g > 3000) return;
-    log({
-      name: p.name,
-      brand: p.brand,
-      store: storeLabel,
-      source: 'catalogue',
-      product: $state.snapshot(p),
-      base: p.per100,
-      baseQty: 100,
-      qty: Math.round(g),
-      unit: p.liquid ? 'ml' : 'g'
-    });
-    addedCodes = [...addedCodes, p.code];
-    openCode = null;
-    // Keep focus on the product row that was just added instead of losing it with the collapsed panel.
-    requestAnimationFrame(() => document.querySelector(`[data-code="${p.code}"]`)?.focus());
-    toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
-  }
-
-  /* ---------------- quick add ---------------- */
-  let m = $state({ name: '', p: '', c: '', f: '' });
-  const num = (v) => {
-    const n = parseFloat(String(v).replace(',', '.'));
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  };
-  const manualKcal = $derived(macroKcal({ p: num(m.p), c: num(m.c), f: num(m.f) }));
-  function addManual() {
-    if (!m.name.trim() || manualKcal <= 0) return;
-    log({ name: m.name.trim(), source: 'manual', base: { kcal: manualKcal, p: num(m.p), c: num(m.c), f: num(m.f) }, baseQty: 1, qty: 1, unit: 'portion' });
-    toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
-    closeSheet();
+  async function go(v) {
+    view = v;
+    await tick();
+    const f = body?.querySelector('[data-autofocus]') || body?.querySelector('.back');
+    f?.focus({ preventScroll: true });
   }
 </script>
 
-<Sheet label={t('add.title')} title={t('add.title')} tall>
-  <Seg options={[{ value: 'scan', label: t('add.scan') }, { value: 'catalogue', label: t('add.catalogue') }, { value: 'manual', label: t('add.manual') }]} value={tab} onchange={(v) => (tab = v)} label={t('add.title')} />
+<Sheet label={t('add.title')} eyebrow={view === 'hub' ? '' : t('add.title')} title={view === 'hub' ? t('add.title') : t('add.view.' + view)} tall>
+  <div class="body" bind:this={body}>
+    {#if view !== 'hub'}
+      <button class="back" onclick={() => go('hub')}><Icon name="back" size={16} stroke={2.4} />{t('add.allWays')}</button>
+    {/if}
 
-  <div class="meals" role="group" aria-label={t('add.meal')}>
-    {#each MEALS as k (k)}
-      <button class="chip" aria-pressed={meal === k} onclick={() => (meal = k)}>{t('meal.' + k)}</button>
-    {/each}
-  </div>
-
-  {#if tab === 'scan'}
-    <div class="frame" class:busy={scan.status === 'busy'}>
-      {#if scan.preview}
-        <img src={scan.preview} alt="" />
-      {:else}
-        <Icon name="camera" size={36} stroke={1.6} />
-        <span class="note">{t('add.photoHint')}</span>
-      {/if}
-      <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
-      {#if scan.status === 'busy'}<span class="sweep" aria-hidden="true"></span>{/if}
+    <div class="meals" role="group" aria-label={t('add.meal')}>
+      {#each MEALS as k (k)}
+        <button class="chip" aria-pressed={meal === k} onclick={() => (meal = k)}>{t('meal.' + k)}</button>
+      {/each}
     </div>
 
-    <input bind:this={camInput} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
-    <input bind:this={libInput} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
-
-    <p class="status" aria-live="polite">
-      {#if scan.status === 'busy'}{t('add.analysing')}{:else if scan.status === 'error'}<span class="err">{scan.error}</span>{/if}
-    </p>
-
-    {#if scan.status === 'done'}
-      {@const r = scan.result}
-      <section class="card">
-        <div class="card-body">
-          <div class="between"><span class="tag">{t('add.estimate', { pct: Math.round(r.confidence * 100) })}</span></div>
-          <span class="label rtitle">{r.title}</span>
-          <ul class="parts">
-            {#each r.items as it}
-              <li class="between"><span>{it.name}</span><span class="muted">~{int(it.grams)} {t('common.g')} · {int(it.kcal)} {t('common.kcal')}</span></li>
-            {/each}
-          </ul>
-          <div class="grid4">
-            <div><b class="num-xl acc">{int(r.total.kcal)}</b><span class="tiny">{t('common.kcal')}</span></div>
-            <div><b class="num-xl">{int(r.total.protein)}</b><span class="tiny">{t('macro.protein')}</span></div>
-            <div><b class="num-xl">{int(r.total.carbs)}</b><span class="tiny">{t('macro.carbs')}</span></div>
-            <div><b class="num-xl">{int(r.total.fat)}</b><span class="tiny">{t('macro.fat')}</span></div>
-          </div>
-          {#if r.notes}<p class="note">{r.notes}</p>{/if}
-        </div>
-      </section>
-      <div class="row">
-        <button class="btn grow" onclick={() => camInput.click()}>{t('add.retake')}</button>
-        <button class="btn primary grow2" onclick={addScan}>{t('add.addToLog')}</button>
-      </div>
+    {#if view === 'hub'}
+      <Hub {meal} {go} {addedMany} />
+    {:else if view === 'search'}
+      <SearchView {meal} {log} {added} {addedMany} {errorText} />
+    {:else if view === 'barcode'}
+      <BarcodeView {log} {added} {go} {errorText} />
+    {:else if view === 'photo'}
+      <PhotoView {log} {added} {errorText} />
     {:else}
-      <div class="grid2">
-        <button class="btn primary" disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
-        <button class="btn" disabled={scan.status === 'busy'} onclick={() => libInput.click()}><Icon name="image" size={18} />{t('add.choosePhoto')}</button>
-      </div>
+      <QuickView {log} {added} />
     {/if}
-  {:else if tab === 'catalogue'}
-    <div class="stores" role="group" aria-label={t('add.catalogue')}>
-      {#each STORES as s (s.value)}
-        <button class="chip" aria-pressed={store === s.value} onclick={() => (store = s.value)}>{s.label}</button>
-      {/each}
-    </div>
-    <label class="search">
-      <Icon name="search" size={18} />
-      <span class="sr-only">{t('add.searchPh', { store: storeLabel })}</span>
-      <input data-autofocus type="search" enterkeyhint="search" autocomplete="off" placeholder={t('add.searchPh', { store: storeLabel })} bind:value={q} />
-    </label>
-
-    <p class="status" aria-live="polite">
-      {#if cat.status === 'busy'}{t('add.searching')}{:else if cat.status === 'error'}<span class="err">{cat.error}</span>{:else if cat.status === 'done' && !cat.products.length}{t('add.noResults')}{:else if q.trim().length < 2 && db.recent.length}<span class="tiny">{t('add.recent')}</span>{/if}
-    </p>
-
-    <div class="products">
-      {#each list as p (p.code)}
-        {@const added = addedCodes.includes(p.code)}
-        <div class="product" class:added>
-          <button class="prow" data-code={p.code} aria-expanded={openCode === p.code} onclick={() => expand(p)}>
-            <span class="pinfo">
-              <span class="label pname">{p.name}</span>
-              <span class="psub">{[p.brand, p.quantity].filter(Boolean).join(' · ')}</span>
-              <span class="psub"><b class="acc">{int(p.per100.kcal)} {t('common.kcal')}</b> {t('add.per100')} · {t('macro.short', { p: fmt().one(p.per100.p), c: fmt().one(p.per100.c), f: fmt().one(p.per100.f) })}</span>
-            </span>
-            <span class="padd" aria-hidden="true">{#if added}<Icon name="check" size={18} stroke={2.8} />{:else}<Icon name="plus" size={18} stroke={2.6} />{/if}</span>
-          </button>
-          {#if openCode === p.code}
-            {@const g = parseFloat(String(grams).replace(',', '.')) || 0}
-            <div class="amount">
-              <span class="tiny">{t('add.howMuch')}</span>
-              <div class="row wrap">
-                {#each [...new Set([p.servingG, 100, 150, 200].filter(Boolean))] as opt (opt)}
-                  <button class="chip" aria-pressed={String(opt) === grams} onclick={() => (grams = String(opt))}>{opt} {p.liquid ? 'ml' : 'g'}</button>
-                {/each}
-                <label class="gin"><span class="sr-only">{t('editor.grams')}</span><input type="text" inputmode="decimal" bind:value={grams} /></label>
-              </div>
-              <button class="btn primary" onclick={() => addProduct(p)}>{t('common.add')} · {int((p.per100.kcal * g) / 100)} {t('common.kcal')}</button>
-            </div>
-          {/if}
-        </div>
-      {/each}
-    </div>
-    {#if q.trim().length >= 2 && cat.status === 'done'}
-      <p class="note">{cat.broadened ? t('add.broadened', { store: storeLabel }) + ' ' : ''}{t('add.source', { store: storeLabel })}</p>
-    {/if}
-  {:else}
-    <div class="stack manual">
-      <label class="field"><span class="tiny">{t('add.name')}</span><input data-autofocus type="text" placeholder={t('add.namePh')} bind:value={m.name} /></label>
-      <div class="grid3">
-        <label class="field"><span class="tiny">{t('add.protein')}</span><input type="text" inputmode="decimal" bind:value={m.p} /></label>
-        <label class="field"><span class="tiny">{t('add.carbs')}</span><input type="text" inputmode="decimal" bind:value={m.c} /></label>
-        <label class="field"><span class="tiny">{t('add.fat')}</span><input type="text" inputmode="decimal" bind:value={m.f} /></label>
-      </div>
-      <p class="note">{t('add.kcalAuto', { kcal: int(manualKcal) })}</p>
-      <button class="btn primary glow" disabled={!m.name.trim() || manualKcal <= 0} onclick={addManual}>{t('add.addToLog')}</button>
-    </div>
-  {/if}
+  </div>
 </Sheet>
 
 <style>
-  .meals, .stores { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px; }
-  .meals::-webkit-scrollbar, .stores::-webkit-scrollbar { display: none; }
-  .frame { position: relative; height: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); overflow: hidden; padding: 24px; text-align: center; flex-shrink: 0; }
-  .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .frame.busy img { filter: brightness(0.6); }
-  .c { position: absolute; width: 28px; height: 28px; border: 0 solid var(--accent); }
-  .tl { top: 18px; left: 18px; border-top-width: 3px; border-left-width: 3px; border-radius: 8px 0 0 0; }
-  .tr { top: 18px; right: 18px; border-top-width: 3px; border-right-width: 3px; border-radius: 0 8px 0 0; }
-  .bl { bottom: 18px; left: 18px; border-bottom-width: 3px; border-left-width: 3px; border-radius: 0 0 0 8px; }
-  .br { bottom: 18px; right: 18px; border-bottom-width: 3px; border-right-width: 3px; border-radius: 0 0 8px 0; }
-  @keyframes sweep { from { transform: translateY(-100px); } to { transform: translateY(100px); } }
-  .sweep { position: absolute; left: 24px; right: 24px; top: 50%; height: 2px; background: var(--accent); animation: sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
-  .status { margin: 0; min-height: 1.2em; text-align: center; font-size: 0.875em; font-weight: 700; color: var(--muted); }
-  .err { color: var(--warn-text); }
-  .rtitle { font-size: 1.375em; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
-  .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125em; }
-  .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  .grid4 div { display: flex; flex-direction: column; gap: 2px; }
-  .grid4 b { font-size: 1.5em; }
-  .acc { color: var(--accent); }
-  .grow { flex: 1; }
-  .grow2 { flex: 1.4; }
-  .search { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 48px; color: var(--muted); }
-  .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 1em; color: var(--text); }
-  .products { display: flex; flex-direction: column; gap: 8px; }
-  .product { background: var(--card); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; transition: border-color 0.3s; }
-  .product.added { border-color: rgba(200, 245, 60, 0.5); }
-  .prow { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border: 0; background: transparent; text-align: left; }
-  .pinfo { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .pname { font-size: 1em; font-weight: 600; text-transform: uppercase; line-height: 1.15; }
-  .psub { font-size: 0.75em; color: var(--muted); }
-  .padd { width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line-2); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .product.added .padd { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .amount { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
-  .wrap { flex-wrap: wrap; gap: 8px; }
-  .gin input { width: 84px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); text-align: center; font-family: var(--label); font-size: 1em; }
-  .field { display: flex; flex-direction: column; gap: 6px; }
-  .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; width: 100%; }
+  .body { display: flex; flex-direction: column; gap: 16px; }
+  .meals { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px; flex-shrink: 0; }
+  .meals::-webkit-scrollbar { display: none; }
+  .back { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; margin: -8px 0 -4px -6px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-family: var(--label); font-size: 0.8125em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 </style>

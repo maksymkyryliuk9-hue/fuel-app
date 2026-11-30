@@ -2,16 +2,19 @@
 // 1. Find products sold at the chosen store in Ireland (falls back to the same store elsewhere).
 // 2. Fetch label nutrition for the top matches in parallel.
 import { cors, guard, method, RULES } from './_shared.js';
+import { normaliseGtin } from '../src/lib/gtin.js';
 
 const UA = 'FuelTracker/1.0 (personal calorie tracker; contact via app owner)';
 const STORES = { lidl: 'lidl', tesco: 'tesco', dunnes: 'dunnes-stores', aldi: 'aldi', supervalu: 'supervalu' };
 const MAX = 12;
+const FIELDS = 'code,product_name,product_name_en,brands,quantity,serving_quantity,serving_quantity_unit,product_quantity_unit,nutriments';
 
 export const config = { maxDuration: 20 };
 
 export default async function handler(req, res) {
   // Product data is public and cached at the edge, so any origin may read it.
   if (cors(req, res, { open: true }) || !method(req, res, 'GET')) return;
+  if (req.query.barcode != null) return barcodeLookup(req, res);
   const q = clean(req.query.q);
   const tag = STORES[req.query.store] || STORES.lidl;
   if (q.length < 2) return res.status(400).json({ error: 'query_too_short' });
@@ -30,6 +33,42 @@ export default async function handler(req, res) {
     return res.status(200).json({ products, broadened });
   } catch (e) {
     return res.status(502).json({ error: 'catalogue_unavailable' });
+  }
+}
+
+/** One product by its barcode: 200 { product }, 404 not_found, 400 bad_barcode. */
+async function barcodeLookup(req, res) {
+  const code = normaliseGtin(req.query.barcode);
+  if (!code) return res.status(400).json({ error: 'bad_barcode' });
+  if (!(await guard(req, res, RULES.catalogue))) return;
+  try {
+    const found = await productByCode(code);
+    if (!found) {
+      res.setHeader('Cache-Control', 'public, s-maxage=3600');
+      return res.status(404).json({ error: 'not_found', code });
+    }
+    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    return res.status(200).json({ product: found });
+  } catch {
+    return res.status(502).json({ error: 'catalogue_unavailable' });
+  }
+}
+
+/** Unlike product(), tells "not in the database" (null) apart from "could not reach it" (throws). */
+async function productByCode(code) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}?fields=${FIELDS}`, {
+      headers: { 'User-Agent': UA, Accept: 'application/json' },
+      signal: ctrl.signal
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('http ' + r.status);
+    const d = await r.json();
+    return d.status === 0 ? null : toProduct(d.product);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -66,8 +105,7 @@ async function search(query) {
 
 async function product(code) {
   try {
-    const fields = 'code,product_name,product_name_en,brands,quantity,serving_quantity,serving_quantity_unit,product_quantity_unit,nutriments';
-    const d = await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}?fields=${fields}`, 6000);
+    const d = await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}?fields=${FIELDS}`, 6000);
     return toProduct(d.product);
   } catch {
     return null;

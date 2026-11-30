@@ -40,17 +40,35 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${OUT}/01-fuel-empty.png` });
 
-  // --- catalogue: real Open Food Facts data through the local function ---
+  // --- hub ---
+  const smallInDialog = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[role=dialog] button, [role=dialog] input')]
+        .filter((el) => { const r = el.getBoundingClientRect(); return r.width && r.height && (r.width < 44 || r.height < 44) && el.tabIndex !== -1 && el.offsetParent; })
+        .map((el) => `"${(el.getAttribute('aria-label') || el.textContent || el.placeholder || '').trim().slice(0, 20)}" ${Math.round(el.getBoundingClientRect().width)}x${Math.round(el.getBoundingClientRect().height)}`)
+    );
   await page.getByRole('button', { name: 'Add food', exact: false }).first().click();
   await page.waitForTimeout(500);
-  await page.getByRole('button', { name: 'Breakfast', exact: true }).click();
+  check('hub shows four ways in', (await page.locator('[role=dialog] .tile').count()) === 4);
   check('background inert while sheet open', await page.evaluate(() => document.querySelector('.app').inert === true && document.querySelector('nav').inert === true));
-  await page.getByPlaceholder('Search Lidl IE').fill('skyr');
+  check('no saved meals yet: hint shown', await page.getByText('Save a meal from your board').isVisible());
+  results.hubSmallTargets = await smallInDialog();
+  await page.screenshot({ path: `${OUT}/01b-hub.png` });
+
+  // --- search: real Open Food Facts data through the local function ---
+  await page.getByRole('button', { name: /^Search/ }).click();
+  await page.waitForTimeout(300);
+  check('focus moves into search', (await page.evaluate(() => document.activeElement?.type)) === 'search');
+  await page.getByRole('button', { name: 'Breakfast', exact: true }).click();
+  await page.getByPlaceholder('Search saved meals or Lidl IE').fill('skyr');
   await page.waitForSelector('.product', { timeout: 20000 });
   await page.screenshot({ path: `${OUT}/02-catalogue.png` });
   await page.locator('.prow').first().click();
   await page.getByRole('button', { name: /^Add · / }).click();
   check('catalogue add', await page.locator('.product.added').count() === 1);
+  await page.getByRole('button', { name: 'All ways to log' }).click();
+  await page.waitForTimeout(200);
+  check('back returns to hub', (await page.locator('[role=dialog] .tile').count()) === 4);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(500);
   check('escape closes sheet', (await page.locator('[role=dialog]').count()) === 0);
@@ -58,6 +76,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   // --- photo scan (mocked model) ---
   await page.getByRole('button', { name: 'Log food' }).click();
   await page.waitForTimeout(400);
+  await page.getByRole('button', { name: /^Photo/ }).click();
   await page.getByRole('button', { name: 'Lunch', exact: true }).click();
   await page.locator('input[type=file][accept="image/*"]:not([capture])').setInputFiles(path.resolve(__dirname, '../public/icons/icon-512.png'));
   await page.waitForSelector('text=Chicken, rice & broccoli', { timeout: 10000 });
@@ -68,7 +87,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   // --- quick add ---
   await page.getByRole('button', { name: 'Log food' }).click();
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'Quick add' }).click();
+  await page.getByRole('button', { name: /^Quick add/ }).click();
   await page.getByRole('button', { name: 'Snacks', exact: true }).click();
   await page.getByPlaceholder('e.g. Chicken wrap').fill('Protein bar');
   await page.getByLabel('Protein (g)').fill('20');
@@ -79,13 +98,80 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   await page.screenshot({ path: `${OUT}/04-fuel-logged.png`, fullPage: true });
   check('three items on board', (await page.locator('.food').count()) === 3, String(await page.locator('.food').count()));
 
+  // --- barcode: no camera in headless Chromium, so the photo and typed fallbacks carry the flow ---
+  await page.getByRole('button', { name: 'Log food' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Barcode/ }).click();
+  await page.getByRole('button', { name: 'Snacks', exact: true }).click();
+  await page.waitForTimeout(1500);
+  results.barcodeCameraStatus = (await page.locator('.status').first().innerText()).trim();
+  await page.screenshot({ path: `${OUT}/04b-barcode.png` });
+  await page.locator('.fallbacks input[type=file]').setInputFiles(path.resolve(__dirname, 'fixtures/ean13-5449000000996.png'));
+  await page.waitForSelector('.found', { timeout: 25000 });
+  check('barcode read from photo and found', (await page.locator('.found .tag.outline').innerText()).trim() === '5449000000996');
+  await page.screenshot({ path: `${OUT}/04c-barcode-found.png` });
+  await page.locator('.found').getByRole('button', { name: /^Add · / }).click();
+  await page.waitForTimeout(300);
+  check('barcode add', await page.locator('.found.added').count() === 1);
+  await page.getByRole('button', { name: 'Scan another' }).click();
+  await page.waitForTimeout(800);
+  await page.locator('#bc-number').fill('5449000000997');
+  await page.getByRole('button', { name: 'Find' }).click();
+  check('invalid typed barcode explained', await page.getByText('isn’t a valid barcode').isVisible());
+  await page.locator('#bc-number').fill('5449000000996');
+  await page.getByRole('button', { name: 'Find' }).click();
+  await page.waitForSelector('.found', { timeout: 20000 });
+  check('typed barcode found', await page.locator('.found').isVisible());
+  results.barcodeSmallTargets = await smallInDialog();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  check('four items after barcode', (await page.locator('.food').count()) === 4, String(await page.locator('.food').count()));
+
+  // --- save a meal from the board, then log it elsewhere in one tap ---
+  await page.getByRole('button', { name: 'Save Lunch as a meal' }).click();
+  await page.waitForTimeout(400);
+  await page.locator('#save-name').fill('Post-gym bowl');
+  await page.screenshot({ path: `${OUT}/04d-save-meal.png` });
+  await page.getByRole('button', { name: 'Save meal', exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Log food' }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Dinner', exact: true }).click();
+  check('saved meal on hub', await page.getByRole('button', { name: 'Log Post-gym bowl' }).isVisible());
+  await page.screenshot({ path: `${OUT}/04e-hub-saved.png` });
+  await page.getByRole('button', { name: 'Log Post-gym bowl' }).click();
+  await page.waitForTimeout(800);
+  check('saved meal logged to dinner', (await page.locator('[aria-label="Dinner"] .food').count()) === 1, String(await page.locator('[aria-label="Dinner"] .food').count()));
+
+  // --- repeat yesterday: log breakfast on the previous day, come back, repeat it ---
+  await page.getByRole('button', { name: 'Previous day' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Add food to Breakfast' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Quick add/ }).click();
+  await page.getByPlaceholder('e.g. Chicken wrap').fill('Porridge');
+  await page.getByLabel('Protein (g)').fill('30');
+  await page.getByLabel('Carbs (g)').fill('60');
+  await page.getByLabel('Fat (g)').fill('8');
+  await page.getByRole('button', { name: 'Add to log' }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Next day' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Add food to Breakfast' }).click();
+  await page.waitForTimeout(300);
+  check('repeat offered', await page.getByRole('button', { name: /Repeat yesterday’s Breakfast/ }).isVisible());
+  await page.getByRole('button', { name: /Repeat yesterday’s Breakfast/ }).click();
+  await page.waitForTimeout(800);
+  const finalCount = await page.locator('.food').count();
+  check('repeat adds yesterday’s breakfast', finalCount === 6, String(finalCount));
+
   // --- portion edit: draft, then save ---
   await page.locator('.food').first().getByRole('button', { name: 'Edit portion' }).click();
   await page.waitForTimeout(500);
   check('focus moves into editor', (await page.evaluate(() => document.activeElement?.id)) === 'ed-input');
   await page.screenshot({ path: `${OUT}/05-edit-portion.png` });
   await page.getByRole('button', { name: /^Increase/ }).click();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.waitForTimeout(500);
 
   // --- week chart ---
@@ -140,7 +226,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   await page.getByRole('button', { name: 'Edit: Weight' }).click();
   await page.waitForTimeout(500);
   await page.keyboard.type('9');
-  check('invalid value blocks save', await page.getByRole('button', { name: 'Save' }).isDisabled());
+  check('invalid value blocks save', await page.getByRole('button', { name: 'Save', exact: true }).isDisabled());
   await page.keyboard.type('2');
   await page.screenshot({ path: `${OUT}/10-edit-weight.png` });
   const saveOnTop = await page.evaluate(() => {
@@ -149,7 +235,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
     return s.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   });
   check('save button not covered', saveOnTop);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.waitForTimeout(800);
   check('focus returns to opener', (await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))) === 'Edit: Weight');
 
@@ -223,7 +309,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(800);
-  check('data survives reload', (await page.locator('.food').count()) === 3);
+  check('data survives reload', (await page.locator('.food').count()) === finalCount);
 
   results.pageErrors = errors.slice(0, 5);
   console.log(JSON.stringify(results, null, 1));

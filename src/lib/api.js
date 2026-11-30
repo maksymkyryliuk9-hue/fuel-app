@@ -49,3 +49,7 @@ export function searchCatalogue(q, store) {
   const u = new URLSearchParams({ q, store });
   return call('/api/catalogue?' + u.toString(), { timeout: 20000 });
 }
+
+export function lookupBarcode(code) {
+  return call('/api/catalogue?' + new URLSearchParams({ barcode: code }).toString(), { timeout: 15000 });
+}

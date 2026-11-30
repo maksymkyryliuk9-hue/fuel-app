@@ -6,7 +6,7 @@ A home-screen web app for iPhone and Android: calories and macros, body stats an
 
 | Tab | What it does |
 |---|---|
-| **Fuel** | Today's calories, protein, carbs and fat with a weekly chart under each; a board of Breakfast / Lunch / Snacks / Dinner; add food by photo, store catalogue or quick add; browse past days. |
+| **Fuel** | Today's calories, protein, carbs and fat with a weekly chart under each; a board of Breakfast / Lunch / Snacks / Dinner; one add hub for search, barcode, photo or quick add, plus one-tap saved meals, “repeat yesterday’s meal” and a weigh-in shortcut; browse past days. |
 | **Stats** | Two pages. *Burn & target*: weekly average burn, Mon–Sun plan, editable activity cards, per-day breakdown, Maintain / −250 / −500 targets. *Body & FFMI*: editable body cards, lean/fat mass, BMR, FFMI scale. |
 | **Trends** | Weight, body fat and calories over 7D–1Y, weigh-in logging, the two-week calibration check-in (±150–200 kcal), and a log of plan changes. |
 | **Settings** | Text size, body font, wide or condensed titles, label font, motion (auto/full/reduced), language, backup export/import, access code. |
@@ -15,12 +15,14 @@ Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor
 
 ## Data and privacy
 
-Everything you log stays in the browser's storage on your phone; nothing is sent to a server except a meal photo when you scan one (to `/api/analyze`) and catalogue searches (to `/api/catalogue`), each with an anonymous install ID used only for rate limits. Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
+Everything you log stays in the browser's storage on your phone; nothing is sent to a server except a meal photo when you scan one (to `/api/analyze`) and catalogue searches or barcode lookups (to `/api/catalogue`), each with an anonymous install ID used only for rate limits. Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
 
 ## Server functions (Vercel)
 
 - `api/analyze.js`: sends the resized photo to Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) and returns items, grams, kcal and macros.
-- `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g.
+- `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g. With `?barcode=<EAN/UPC>` it returns one product by its barcode (404 when Open Food Facts doesn't have it).
+
+Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `BarcodeDetector` where it exists, otherwise a self-hosted WebAssembly ZXing decoder (~1 MB, loaded only when the barcode view opens). If the camera is unavailable you can snap a photo of the barcode or type its digits.
 - `api/usage.js`: owner-only daily scan counts and token totals per model (`GET /api/usage?days=30` with the `x-access-code` header), for working out what a scan costs.
 - `api/health.js`: configuration check (yes/no only, never values), including which rate limiter is active and whether the server is open to the public.
 
