@@ -134,6 +134,10 @@
       <button class="btn small danger" onclick={doErase}>{t('settings.reset')}</button>
     </div>
   </section>
+  <button class="card policy rise" style="--i:6" onclick={() => {}}>
+    <span class="label h">{t('settings.policy')}</span>
+    <Icon name="chevR" size={18} />
+  </button>
 
   <h2 class="section rise" style="--i:7"><span class="num">05</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
   <div class="grid3 rise" style="--i:7">
@@ -169,4 +173,6 @@
   .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }
   .soon .h { font-size: 0.9375em; color: var(--text); }
   .ver { text-align: center; }
+  .policy { margin-top: 8px; min-height: 48px; width: 100%; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; color: var(--text); }
+  .policy .h { font-size: 0.875em; }
 </style>
