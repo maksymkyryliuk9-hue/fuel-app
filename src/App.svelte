@@ -7,6 +7,7 @@
   import EditorSheet from './sheets/EditorSheet.svelte';
   import WeekSheet from './sheets/WeekSheet.svelte';
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
+  import PolicySheet from './sheets/PolicySheet.svelte';
   import { db } from './lib/store.svelte.js';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
@@ -52,6 +53,8 @@
   <WeekSheet opts={ui.sheet} />
 {:else if ui.sheet?.kind === 'add'}
   <AddFoodSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'policy'}
+  <PolicySheet />
 {/if}
 
 {#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}
