@@ -37,7 +37,8 @@ export const DEFAULT_SETTINGS = {
   titleStyle: 'wide',
   labelFont: 'oswald',
   motion: 'auto',
-  accessCode: ''
+  accessCode: '',
+  store: 'lidl'
 };
 
 function fresh() {

@@ -32,21 +32,54 @@
   }
 
   /* ---------------- photo ---------------- */
-  let scan = $state({ status: 'idle', preview: '', result: null, error: '' });
+  let scan = $state({ status: 'idle', preview: '', base64: '', result: null, error: '' });
   let camInput = $state();
   let libInput = $state();
+  let clarifying = $state(false);
+  let clarifyText = $state('');
+  let clarifyBox = $state();
+
+  // Which shop the food came from, plus label values of products the user has bought, so estimates match real groceries.
+  const storeHints = () => ({
+    store,
+    recent: $state.snapshot(db.recent).map((p) => ({ name: p.name, brand: p.brand, per100: p.per100 }))
+  });
 
   async function onPhoto(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
+    clarifying = false;
+    clarifyText = '';
     try {
       const { base64, preview } = await photoToJpegBase64(file);
-      scan = { status: 'busy', preview, result: null, error: '' };
-      const result = await analyzePhoto(base64, db.settings.lang);
-      scan = { status: 'done', preview, result, error: '' };
+      scan = { status: 'busy', preview, base64, result: null, error: '' };
+      const result = await analyzePhoto(base64, db.settings.lang, storeHints());
+      scan = { ...scan, status: 'done', result };
     } catch (err) {
       scan = { ...scan, status: 'error', error: errorText(err) };
+    }
+  }
+
+  function openClarify() {
+    clarifying = true;
+    requestAnimationFrame(() => clarifyBox?.focus());
+  }
+
+  async function sendClarify() {
+    const note = clarifyText.trim();
+    if (!note || !scan.base64 || !scan.result) return;
+    const previous = $state.snapshot(scan.result);
+    scan = { ...scan, status: 'busy', error: '' };
+    try {
+      const result = await analyzePhoto(scan.base64, db.settings.lang, { ...storeHints(), clarify: note, previous: { items: previous.items } });
+      scan = { ...scan, status: 'done', result: { ...result, clarified: note } };
+      clarifying = false;
+      clarifyText = '';
+      toast(t('add.clarified'));
+    } catch (err) {
+      // Keep the earlier estimate on screen so nothing is lost; show why the update failed.
+      scan = { ...scan, status: 'done', result: previous, error: errorText(err) };
     }
   }
 
@@ -66,7 +99,11 @@
     { value: 'aldi', label: 'Aldi IE' },
     { value: 'supervalu', label: 'SuperValu' }
   ];
-  let store = $state('lidl');
+  let store = $state(STORES.some((s) => s.value === db.settings.store) ? db.settings.store : 'lidl');
+  function pickStore(v) {
+    store = v;
+    db.settings.store = v;
+  }
   let q = $state('');
   let cat = $state({ status: 'idle', products: [], broadened: false, error: '' });
   let openCode = $state(null);
@@ -150,6 +187,14 @@
   </div>
 
   {#if tab === 'scan'}
+    <div class="stack0">
+      <span class="tiny">{t('add.shopAt')}</span>
+      <div class="stores" role="group" aria-label={t('add.shopAt')}>
+        {#each STORES as s (s.value)}
+          <button class="chip" aria-pressed={store === s.value} disabled={scan.status === 'busy'} onclick={() => pickStore(s.value)}>{s.label}</button>
+        {/each}
+      </div>
+    </div>
     <div class="frame" class:busy={scan.status === 'busy'}>
       {#if scan.preview}
         <img src={scan.preview} alt="" />
@@ -165,10 +210,10 @@
     <input bind:this={libInput} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
 
     <p class="status" aria-live="polite">
-      {#if scan.status === 'busy'}{t('add.analysing')}{:else if scan.status === 'error'}<span class="err">{scan.error}</span>{/if}
+      {#if scan.status === 'busy'}{t(clarifying ? 'add.reanalysing' : 'add.analysing')}{:else if scan.error}<span class="err">{scan.error}</span>{/if}
     </p>
 
-    {#if scan.status === 'done'}
+    {#if scan.result}
       {@const r = scan.result}
       <section class="card">
         <div class="card-body">
@@ -186,12 +231,27 @@
             <div><b class="num-xl">{int(r.total.fat)}</b><span class="tiny">{t('macro.fat')}</span></div>
           </div>
           {#if r.notes}<p class="note">{r.notes}</p>{/if}
+          {#if r.clarified}<p class="note"><b>{t('add.yourNote')}</b> {r.clarified}</p>{/if}
         </div>
       </section>
       <div class="row">
-        <button class="btn grow" onclick={() => camInput.click()}>{t('add.retake')}</button>
-        <button class="btn primary grow2" onclick={addScan}>{t('add.addToLog')}</button>
+        <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
+        <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
       </div>
+      {#if clarifying}
+        <div class="clarify">
+          <label class="field">
+            <span class="tiny">{t('add.clarifyLabel')}</span>
+            <textarea bind:this={clarifyBox} rows="3" maxlength="600" placeholder={t('add.clarifyPh')} bind:value={clarifyText} disabled={scan.status === 'busy'}></textarea>
+          </label>
+          <div class="row">
+            <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => ((clarifying = false), (clarifyText = ''))}>{t('common.cancel')}</button>
+            <button class="btn primary grow2" disabled={scan.status === 'busy' || !clarifyText.trim()} onclick={sendClarify}>{t('add.clarifySend')}</button>
+          </div>
+        </div>
+      {:else}
+        <button class="btn" disabled={scan.status === 'busy'} onclick={openClarify}><Icon name="edit" size={18} />{t('add.clarify')}</button>
+      {/if}
     {:else}
       <div class="grid2">
         <button class="btn primary" disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
@@ -201,7 +261,7 @@
   {:else if tab === 'catalogue'}
     <div class="stores" role="group" aria-label={t('add.catalogue')}>
       {#each STORES as s (s.value)}
-        <button class="chip" aria-pressed={store === s.value} onclick={() => (store = s.value)}>{s.label}</button>
+        <button class="chip" aria-pressed={store === s.value} onclick={() => pickStore(s.value)}>{s.label}</button>
       {/each}
     </div>
     <label class="search">
@@ -297,5 +357,8 @@
   .wrap { flex-wrap: wrap; gap: 8px; }
   .gin input { width: 84px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); text-align: center; font-family: var(--label); font-size: 1em; }
   .field { display: flex; flex-direction: column; gap: 6px; }
+  .stack0 { display: flex; flex-direction: column; gap: 6px; }
+  .clarify { display: flex; flex-direction: column; gap: 10px; }
+  .field textarea { border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 12px 14px; font: inherit; font-size: 1em; color: var(--text); width: 100%; resize: vertical; min-height: 84px; }
   .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; width: 100%; }
 </style>

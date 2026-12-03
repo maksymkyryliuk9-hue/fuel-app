@@ -34,8 +34,9 @@ async function call(path, { method = 'GET', body, timeout = 45000 } = {}) {
   }
 }
 
-export function analyzePhoto(imageBase64, lang) {
-  return call('/api/analyze', { method: 'POST', body: { image: imageBase64, lang }, timeout: 90000 });
+/** extra: { store, recent } for store-aware estimates, plus { clarify, previous } when the user corrects one. */
+export function analyzePhoto(imageBase64, lang, extra = {}) {
+  return call('/api/analyze', { method: 'POST', body: { image: imageBase64, lang, ...extra }, timeout: 90000 });
 }
 
 export function searchCatalogue(q, store) {

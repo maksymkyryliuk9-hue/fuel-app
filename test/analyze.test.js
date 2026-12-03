@@ -99,3 +99,34 @@ describe('access code variable names', () => {
     delete process.env.APP_ACCESS_KEY;
   });
 });
+
+describe('store-aware estimates and clarifications', () => {
+  it('tells the model which store the food came from and what the user recently bought', async () => {
+    const seen = {};
+    const recent = [{ name: 'Chicken Breast Fillets', brand: 'Lidl', per100: { kcal: 106, p: 24, c: 0, f: 1.1 } }];
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(req({ image: IMG, store: 'tesco', recent }), mockRes());
+    expect(seen.body.system).toContain('They mostly shop at Tesco Ireland');
+    expect(seen.body.system).toContain('Lidl Ireland');
+    expect(seen.body.system).toContain('Chicken Breast Fillets (Lidl): per 100 g 106 kcal');
+    expect(seen.body.messages[0].content[1].text).toBe('Estimate the nutrition of this meal.');
+  });
+
+  it('ignores unknown stores and malformed recent products', async () => {
+    const seen = {};
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(req({ image: IMG, store: 'nope', recent: [{ name: 'x' }, 'junk'] }), mockRes());
+    expect(seen.body.system).not.toContain('mostly shop');
+    expect(seen.body.system).not.toContain('recently bought');
+  });
+
+  it('re-estimates with the user note and the earlier estimate', async () => {
+    const seen = {};
+    const res = mockRes();
+    const note = 'Lidl chicken 200 g, fried in 1 tbsp olive oil';
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(req({ image: IMG, clarify: note, previous: { items: estimate.items } }), res);
+    expect(res.code).toBe(200);
+    const text = seen.body.messages[0].content[1].text;
+    expect(text).toContain(note);
+    expect(text).toContain('- Chicken breast: ~150 g, 248 kcal');
+    expect(seen.body.messages[0].content[0].type).toBe('image');
+  });
+});
