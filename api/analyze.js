@@ -19,7 +19,8 @@ const Estimate = z.object({
       kcal: z.number(),
       protein: z.number(),
       carbs: z.number(),
-      fat: z.number()
+      fat: z.number(),
+      matched: z.string().describe("If this item matches one of the user's usual products or past corrections, a short label naming it with the amount used, e.g. \"Lidl Deluxe Ribeye ~230 g\". Otherwise empty.")
     })
   ),
   notes: z.string().describe('One short sentence on the biggest source of uncertainty, or empty')
@@ -35,23 +36,65 @@ Write the title, item names and notes in {LANG}.
 // Irish supermarkets the app's catalogue covers. The user's own store goes first.
 export const STORES = { lidl: 'Lidl Ireland', tesco: 'Tesco Ireland', dunnes: 'Dunnes Stores', aldi: 'Aldi Ireland', supervalu: 'SuperValu' };
 
-/** Prompt text telling the model which shops the food most likely came from, and which products the user buys. */
-export function storeContext(store, recent) {
+/** Prompt text telling the model which shops the food most likely came from. */
+export function storeContext(store) {
   const first = STORES[store];
   const names = first ? [first, ...Object.values(STORES).filter((n) => n !== first)] : Object.values(STORES);
-  let s =
+  return (
     `The user buys groceries at these Irish supermarkets: ${names.join(', ')}.` +
     (first ? ` They mostly shop at ${first}.` : '') +
-    ' When an item looks packaged or store-bought (bread, wraps, yoghurt, cheese, sausages, ready meals, sauces, drinks), base its values on the typical own-brand or common branded version sold at those stores rather than a generic average.';
-  const lines = (Array.isArray(recent) ? recent : [])
-    .slice(0, 12)
-    .map((p) => {
-      const n = p?.per100;
-      if (!p?.name || !n || ![n.kcal, n.p, n.c, n.f].every(Number.isFinite)) return null;
-      return `- ${clip(p.name, 60)}${p.brand ? ` (${clip(p.brand, 30)})` : ''}: per 100 g ${n.kcal} kcal, ${n.p} g protein, ${n.c} g carbs, ${n.f} g fat`;
+    ' When an item looks packaged or store-bought (bread, wraps, yoghurt, cheese, sausages, ready meals, sauces, drinks), base its values on the typical own-brand or common branded version sold at those stores rather than a generic average.'
+  );
+}
+
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+
+/** The user's food memory (built on their device from their log) as prompt text. Past corrections come first and outrank habits. */
+export function memoryContext(memory) {
+  const corrections = (Array.isArray(memory?.corrections) ? memory.corrections : [])
+    .slice(0, 15)
+    .map((c) => {
+      if (!c?.title) return null;
+      const title = `"${clip(c.title, 60)}"`;
+      const guess = c.guess ? ` you guessed ${clip(c.guess, 200)};` : '';
+      const parts = [];
+      if (c.note) parts.push(`the user said it was actually: ${clip(c.note, 400)}`);
+      const portion = num(c.portion);
+      if (portion && portion > 0 && portion <= 10) parts.push(`the user logged ${portion}x the portion you estimated`);
+      return parts.length ? `- ${title}:${guess} ${parts.join('; ')}` : null;
     })
     .filter(Boolean);
-  if (lines.length) s += `\nProducts the user recently bought (label values). If one of these matches something in the photo, use its values:\n${lines.join('\n')}`;
+  const usual = (Array.isArray(memory?.usual) ? memory.usual : [])
+    .slice(0, 30)
+    .map((u) => {
+      const n = u?.per100;
+      const v = n && [n.kcal, n.p, n.c, n.f].map(num);
+      if (!u?.name || !v || v.some((x) => x === null)) return null;
+      const unit = u.unit === 'ml' ? 'ml' : 'g';
+      const where = [u.brand, u.store].filter(Boolean).map((x) => clip(x, 30)).join(', ');
+      const count = num(u.count);
+      const typical = num(u.typical);
+      return (
+        `- ${clip(u.name, 60)}${where ? ` (${where})` : ''}: ` +
+        (count ? `picked ${Math.round(count)}x, ` : '') +
+        (typical ? `usually ~${typical} ${unit}, ` : '') +
+        `per 100 ${unit} ${v[0]} kcal, ${v[1]} g protein, ${v[2]} g carbs, ${v[3]} g fat`
+      );
+    })
+    .filter(Boolean);
+  if (!corrections.length && !usual.length) return '';
+  let s = "\nFOOD MEMORY: this user's own history. Use it to recognise what they usually eat.";
+  if (corrections.length) {
+    s +=
+      "\nPast corrections (most important; these outrank everything below). If the photo shows a similar meal, assume the same foods, products, amounts and cooking fats the user described, unless the photo clearly shows otherwise:\n" +
+      corrections.join('\n');
+  }
+  if (usual.length) {
+    s +=
+      '\nUsual products, most picked first, with label values. If something in the photo looks like one of these, use its label values and start from its usual amount, adjusting for what the photo shows. If several match (e.g. steaks from different shops), pick the one picked most often unless the photo points to another:\n' +
+      usual.join('\n');
+  }
+  s += '\nFor each item that you based on this memory, fill in matched; leave matched empty for everything else.';
   return s;
 }
 
@@ -84,7 +127,7 @@ export function createHandler(clientFactory = getClient) {
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
         output_config: { effort: 'medium', format: betaZodOutputFormat(Estimate) },
-        system: SYSTEM.replace('{LANG}', lang).replace('{STORES}', storeContext(req.body?.store, req.body?.recent)),
+        system: SYSTEM.replace('{LANG}', lang).replace('{STORES}', storeContext(req.body?.store) + memoryContext(req.body?.memory)),
         messages: [
           {
             role: 'user',
@@ -111,7 +154,7 @@ export function createHandler(clientFactory = getClient) {
       const out = checked.data;
 
       const items = out.items
-        .map((i) => ({ name: i.name, grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat) }))
+        .map((i) => ({ name: i.name, grams: pos(i.grams), kcal: pos(i.kcal), protein: pos(i.protein), carbs: pos(i.carbs), fat: pos(i.fat), matched: clip(i.matched || '', 80) }))
         .filter((i) => i.kcal > 0 || i.grams > 0);
       if (!items.length) return res.status(422).json({ error: 'no_food', notes: out.notes });
       const total = items.reduce(

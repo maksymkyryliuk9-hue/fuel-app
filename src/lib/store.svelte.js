@@ -51,6 +51,7 @@ function fresh() {
     weights: [],
     changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
     recent: [],
+    memoryHidden: { products: [], notes: [] },
     setupDone: false
   };
 }
@@ -67,6 +68,10 @@ export function normalise(data) {
     weights: Array.isArray(data.weights) ? data.weights : [],
     changes: Array.isArray(data.changes) ? data.changes : base.changes,
     recent: Array.isArray(data.recent) ? data.recent.slice(0, 12) : [],
+    memoryHidden: {
+      products: Array.isArray(data.memoryHidden?.products) ? data.memoryHidden.products : [],
+      notes: Array.isArray(data.memoryHidden?.notes) ? data.memoryHidden.notes : []
+    },
     setupDone: !!data.setupDone
   };
 }
@@ -125,6 +130,14 @@ export function removeItem(date, id) {
   const i = list.findIndex((x) => x.id === id);
   if (i >= 0) list.splice(i, 1);
   if (!list.length) delete db.days[date];
+}
+
+/* ---------- food memory ---------- */
+
+/** Stop using a product (by code) or a corrected meal (by item id) in the food memory. The log itself is untouched. */
+export function forgetMemory(kind, key) {
+  const list = db.memoryHidden[kind];
+  if (list && !list.includes(key)) list.push(key);
 }
 
 /* ---------- profile, weights, plan changes ---------- */

@@ -8,6 +8,7 @@
   import { photoToJpegBase64 } from '../lib/image.js';
   import { mealFor, nowHM } from '../lib/dates.js';
   import { macroKcal } from '../lib/calc.js';
+  import { buildMemory, memoryPayload, guessSummary } from '../lib/memory.js';
 
   import { untrack } from 'svelte';
   let { opts } = $props();
@@ -39,10 +40,10 @@
   let clarifyText = $state('');
   let clarifyBox = $state();
 
-  // Which shop the food came from, plus label values of products the user has bought, so estimates match real groceries.
+  // Which shop the food came from, plus the user's food memory (usual products, portions and past corrections).
   const storeHints = () => ({
     store,
-    recent: $state.snapshot(db.recent).map((p) => ({ name: p.name, brand: p.brand, per100: p.per100 }))
+    memory: memoryPayload(buildMemory($state.snapshot(db.days), $state.snapshot(db.memoryHidden)))
   });
 
   async function onPhoto(e) {
@@ -73,7 +74,8 @@
     scan = { ...scan, status: 'busy', error: '' };
     try {
       const result = await analyzePhoto(scan.base64, db.settings.lang, { ...storeHints(), clarify: note, previous: { items: previous.items } });
-      scan = { ...scan, status: 'done', result: { ...result, clarified: note } };
+      // Remember what the AI first guessed, so the food memory can show the correction later.
+      scan = { ...scan, status: 'done', result: { ...result, clarified: previous.clarified ? `${previous.clarified}; ${note}` : note, guess: previous.guess || guessSummary(previous.items) } };
       clarifying = false;
       clarifyText = '';
       toast(t('add.clarified'));
@@ -86,7 +88,7 @@
   function addScan() {
     const r = scan.result;
     const base = { kcal: r.total.kcal, p: r.total.protein, c: r.total.carbs, f: r.total.fat };
-    log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items });
+    log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items, ...(r.clarified ? { clarify: r.clarified, guess: r.guess } : {}) });
     toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
     closeSheet();
   }
@@ -221,7 +223,10 @@
           <span class="label rtitle">{r.title}</span>
           <ul class="parts">
             {#each r.items as it}
-              <li class="between"><span>{it.name}</span><span class="muted">~{int(it.grams)} {t('common.g')} · {int(it.kcal)} {t('common.kcal')}</span></li>
+              <li>
+                <span class="between"><span>{it.name}</span><span class="muted">~{int(it.grams)} {t('common.g')} · {int(it.kcal)} {t('common.kcal')}</span></span>
+                {#if it.matched}<span class="matched"><Icon name="check" size={12} stroke={2.6} />{t('add.matched', { what: it.matched })}</span>{/if}
+              </li>
             {/each}
           </ul>
           <div class="grid4">
@@ -336,6 +341,8 @@
   .err { color: var(--warn-text); }
   .rtitle { font-size: 1.375em; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
   .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125em; }
+  .parts li { display: flex; flex-direction: column; gap: 3px; }
+  .matched { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em; font-weight: 700; color: var(--accent); }
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .grid4 div { display: flex; flex-direction: column; gap: 2px; }
   .grid4 b { font-size: 1.5em; }
