@@ -3,7 +3,7 @@
   import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
   import { db, exportBackup, importBackup, eraseAll, forgetMemory, VERSION } from '../lib/store.svelte.js';
-  import { t, fmt, toast, osReducedMotion } from '../lib/ui.svelte.js';
+  import { t, fmt, toast, osReducedMotion, openSheet } from '../lib/ui.svelte.js';
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
   import { iso } from '../lib/dates.js';
@@ -150,7 +150,7 @@
   <h2 class="section rise" style="--i:7"><span class="num">05</span><span class="rule"></span><span>{t('memory.title')}</span></h2>
   <section class="card rise" style="--i:7" aria-label={t('memory.title')}>
     <div class="card-body">
-      <p class="note">{t('memory.intro')}</p>
+      <p class="note">{t('memory.intro')} <button class="link" onclick={() => openSheet('memoryInfo')}>{t('memory.howItWorks')}</button></p>
       {#if !memory.usual.length && !memory.corrections.length}
         <p class="note empty">{t('memory.empty')}</p>
       {/if}
@@ -232,4 +232,5 @@
   .mname { font-weight: 700; }
   .forget { width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line-2); background: transparent; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--muted); }
   .empty { font-style: italic; }
+  .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; min-height: 24px; }
 </style>

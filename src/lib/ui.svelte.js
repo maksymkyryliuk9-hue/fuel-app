@@ -12,7 +12,7 @@ export const ui = $state({
   statsPage: 'burn',
   date: iso(),
   today: iso(),
-  sheet: null, // { kind: 'week' | 'add' | 'edit' | 'weigh', ...options }
+  sheet: null, // { kind: 'week' | 'add' | 'edit' | 'weigh' | 'memoryInfo', ...options }
   toast: ''
 });
 
