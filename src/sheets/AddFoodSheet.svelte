@@ -8,6 +8,7 @@
   import { photoToJpegBase64 } from '../lib/image.js';
   import { mealFor, nowHM } from '../lib/dates.js';
   import { macroKcal } from '../lib/calc.js';
+  import { buildMemory, memoryPayload, guessSummary } from '../lib/memory.js';
 
   import { untrack } from 'svelte';
   let { opts } = $props();
@@ -32,28 +33,62 @@
   }
 
   /* ---------------- photo ---------------- */
-  let scan = $state({ status: 'idle', preview: '', result: null, error: '' });
+  let scan = $state({ status: 'idle', preview: '', base64: '', result: null, error: '' });
   let camInput = $state();
   let libInput = $state();
+  let clarifying = $state(false);
+  let clarifyText = $state('');
+  let clarifyBox = $state();
+
+  // Which shop the food came from, plus the user's food memory (usual products, portions and past corrections).
+  const storeHints = () => ({
+    store,
+    memory: memoryPayload(buildMemory($state.snapshot(db.days), $state.snapshot(db.memoryHidden)))
+  });
 
   async function onPhoto(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
     if (!file) return;
+    clarifying = false;
+    clarifyText = '';
     try {
       const { base64, preview } = await photoToJpegBase64(file);
-      scan = { status: 'busy', preview, result: null, error: '' };
-      const result = await analyzePhoto(base64, db.settings.lang);
-      scan = { status: 'done', preview, result, error: '' };
+      scan = { status: 'busy', preview, base64, result: null, error: '' };
+      const result = await analyzePhoto(base64, db.settings.lang, storeHints());
+      scan = { ...scan, status: 'done', result };
     } catch (err) {
       scan = { ...scan, status: 'error', error: errorText(err) };
+    }
+  }
+
+  function openClarify() {
+    clarifying = true;
+    requestAnimationFrame(() => clarifyBox?.focus());
+  }
+
+  async function sendClarify() {
+    const note = clarifyText.trim();
+    if (!note || !scan.base64 || !scan.result) return;
+    const previous = $state.snapshot(scan.result);
+    scan = { ...scan, status: 'busy', error: '' };
+    try {
+      const result = await analyzePhoto(scan.base64, db.settings.lang, { ...storeHints(), clarify: note, previous: { items: previous.items } });
+      // Remember what the AI first guessed, so the food memory can show the correction later.
+      scan = { ...scan, status: 'done', result: { ...result, clarified: previous.clarified ? `${previous.clarified}; ${note}` : note, guess: previous.guess || guessSummary(previous.items) } };
+      clarifying = false;
+      clarifyText = '';
+      toast(t('add.clarified'));
+    } catch (err) {
+      // Keep the earlier estimate on screen so nothing is lost; show why the update failed.
+      scan = { ...scan, status: 'done', result: previous, error: errorText(err) };
     }
   }
 
   function addScan() {
     const r = scan.result;
     const base = { kcal: r.total.kcal, p: r.total.protein, c: r.total.carbs, f: r.total.fat };
-    log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items });
+    log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items, ...(r.clarified ? { clarify: r.clarified, guess: r.guess } : {}) });
     toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
     closeSheet();
   }
@@ -66,7 +101,11 @@
     { value: 'aldi', label: 'Aldi IE' },
     { value: 'supervalu', label: 'SuperValu' }
   ];
-  let store = $state('lidl');
+  let store = $state(STORES.some((s) => s.value === db.settings.store) ? db.settings.store : 'lidl');
+  function pickStore(v) {
+    store = v;
+    db.settings.store = v;
+  }
   let q = $state('');
   let cat = $state({ status: 'idle', products: [], broadened: false, error: '' });
   let openCode = $state(null);
@@ -150,6 +189,14 @@
   </div>
 
   {#if tab === 'scan'}
+    <div class="stack0">
+      <span class="tiny">{t('add.shopAt')}</span>
+      <div class="stores" role="group" aria-label={t('add.shopAt')}>
+        {#each STORES as s (s.value)}
+          <button class="chip" aria-pressed={store === s.value} disabled={scan.status === 'busy'} onclick={() => pickStore(s.value)}>{s.label}</button>
+        {/each}
+      </div>
+    </div>
     <div class="frame" class:busy={scan.status === 'busy'}>
       {#if scan.preview}
         <img src={scan.preview} alt="" />
@@ -165,10 +212,10 @@
     <input bind:this={libInput} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
 
     <p class="status" aria-live="polite">
-      {#if scan.status === 'busy'}{t('add.analysing')}{:else if scan.status === 'error'}<span class="err">{scan.error}</span>{/if}
+      {#if scan.status === 'busy'}{t(clarifying ? 'add.reanalysing' : 'add.analysing')}{:else if scan.error}<span class="err">{scan.error}</span>{/if}
     </p>
 
-    {#if scan.status === 'done'}
+    {#if scan.result}
       {@const r = scan.result}
       <section class="card">
         <div class="card-body">
@@ -176,7 +223,10 @@
           <span class="label rtitle">{r.title}</span>
           <ul class="parts">
             {#each r.items as it}
-              <li class="between"><span>{it.name}</span><span class="muted">~{int(it.grams)} {t('common.g')} · {int(it.kcal)} {t('common.kcal')}</span></li>
+              <li>
+                <span class="between"><span>{it.name}</span><span class="muted">~{int(it.grams)} {t('common.g')} · {int(it.kcal)} {t('common.kcal')}</span></span>
+                {#if it.matched}<span class="matched"><Icon name="check" size={12} stroke={2.6} />{t('add.matched', { what: it.matched })}</span>{/if}
+              </li>
             {/each}
           </ul>
           <div class="grid4">
@@ -186,12 +236,27 @@
             <div><b class="num-xl">{int(r.total.fat)}</b><span class="tiny">{t('macro.fat')}</span></div>
           </div>
           {#if r.notes}<p class="note">{r.notes}</p>{/if}
+          {#if r.clarified}<p class="note"><b>{t('add.yourNote')}</b> {r.clarified}</p>{/if}
         </div>
       </section>
       <div class="row">
-        <button class="btn grow" onclick={() => camInput.click()}>{t('add.retake')}</button>
-        <button class="btn primary grow2" onclick={addScan}>{t('add.addToLog')}</button>
+        <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
+        <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
       </div>
+      {#if clarifying}
+        <div class="clarify">
+          <label class="field">
+            <span class="tiny">{t('add.clarifyLabel')}</span>
+            <textarea bind:this={clarifyBox} rows="3" maxlength="600" placeholder={t('add.clarifyPh')} bind:value={clarifyText} disabled={scan.status === 'busy'}></textarea>
+          </label>
+          <div class="row">
+            <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => ((clarifying = false), (clarifyText = ''))}>{t('common.cancel')}</button>
+            <button class="btn primary grow2" disabled={scan.status === 'busy' || !clarifyText.trim()} onclick={sendClarify}>{t('add.clarifySend')}</button>
+          </div>
+        </div>
+      {:else}
+        <button class="btn" disabled={scan.status === 'busy'} onclick={openClarify}><Icon name="edit" size={18} />{t('add.clarify')}</button>
+      {/if}
     {:else}
       <div class="grid2">
         <button class="btn primary" disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
@@ -201,7 +266,7 @@
   {:else if tab === 'catalogue'}
     <div class="stores" role="group" aria-label={t('add.catalogue')}>
       {#each STORES as s (s.value)}
-        <button class="chip" aria-pressed={store === s.value} onclick={() => (store = s.value)}>{s.label}</button>
+        <button class="chip" aria-pressed={store === s.value} onclick={() => pickStore(s.value)}>{s.label}</button>
       {/each}
     </div>
     <label class="search">
@@ -276,6 +341,8 @@
   .err { color: var(--warn-text); }
   .rtitle { font-size: 1.375em; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
   .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125em; }
+  .parts li { display: flex; flex-direction: column; gap: 3px; }
+  .matched { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em; font-weight: 700; color: var(--accent); }
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .grid4 div { display: flex; flex-direction: column; gap: 2px; }
   .grid4 b { font-size: 1.5em; }
@@ -297,5 +364,8 @@
   .wrap { flex-wrap: wrap; gap: 8px; }
   .gin input { width: 84px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--bg); text-align: center; font-family: var(--label); font-size: 1em; }
   .field { display: flex; flex-direction: column; gap: 6px; }
+  .stack0 { display: flex; flex-direction: column; gap: 6px; }
+  .clarify { display: flex; flex-direction: column; gap: 10px; }
+  .field textarea { border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 12px 14px; font: inherit; font-size: 1em; color: var(--text); width: 100%; resize: vertical; min-height: 84px; }
   .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; width: 100%; }
 </style>

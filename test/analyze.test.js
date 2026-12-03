@@ -27,8 +27,8 @@ const estimate = {
   title: 'Chicken, rice & broccoli',
   confidence: 0.82,
   items: [
-    { name: 'Chicken breast', grams: 150, kcal: 248, protein: 46, carbs: 0, fat: 5.4 },
-    { name: 'Basmati rice', grams: 180, kcal: 234, protein: 4.9, carbs: 51, fat: 0.5 }
+    { name: 'Chicken breast', grams: 150, kcal: 248, protein: 46, carbs: 0, fat: 5.4, matched: '' },
+    { name: 'Basmati rice', grams: 180, kcal: 234, protein: 4.9, carbs: 51, fat: 0.5, matched: 'Tesco Basmati ~180 g' }
   ],
   notes: 'Cooking oil is hard to see.'
 };
@@ -97,5 +97,47 @@ describe('access code variable names', () => {
     await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))({ ...req({ image: IMG }), headers: { 'x-access-code': ' open-sesame ' } }, ok);
     expect(ok.code).toBe(200);
     delete process.env.APP_ACCESS_KEY;
+  });
+});
+
+describe('store-aware estimates and clarifications', () => {
+  it('tells the model the store and the food memory, corrections first', async () => {
+    const seen = {};
+    const res = mockRes();
+    const memory = {
+      usual: [{ name: 'Deluxe Ribeye', brand: 'Deluxe', store: 'Lidl IE', count: 6, typical: 230, unit: 'g', per100: { kcal: 200, p: 20, c: 0, f: 13 } }],
+      corrections: [{ title: 'Steak & chips', guess: 'Steak ~180 g', note: 'Lidl ribeye 250 g, 1 tbsp butter' }, { title: 'Porridge', portion: 1.5 }]
+    };
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(req({ image: IMG, store: 'tesco', memory }), res);
+    const sys = seen.body.system;
+    expect(sys).toContain('They mostly shop at Tesco Ireland');
+    expect(sys).toContain('Deluxe Ribeye (Deluxe, Lidl IE): picked 6x, usually ~230 g, per 100 g 200 kcal');
+    expect(sys).toContain('"Steak & chips": you guessed Steak ~180 g; the user said it was actually: Lidl ribeye 250 g, 1 tbsp butter');
+    expect(sys).toContain('"Porridge": the user logged 1.5x the portion');
+    expect(sys.indexOf('Past corrections')).toBeLessThan(sys.indexOf('Usual products'));
+    expect(seen.body.messages[0].content[1].text).toBe('Estimate the nutrition of this meal.');
+    expect(res.body.items[1].matched).toBe('Tesco Basmati ~180 g');
+  });
+
+  it('ignores unknown stores and malformed memory', async () => {
+    const seen = {};
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(
+      req({ image: IMG, store: 'nope', memory: { usual: [{ name: 'x' }, 'junk'], corrections: [{ title: 'No note' }, null] } }),
+      mockRes()
+    );
+    expect(seen.body.system).not.toContain('mostly shop');
+    expect(seen.body.system).not.toContain('FOOD MEMORY');
+  });
+
+  it('re-estimates with the user note and the earlier estimate', async () => {
+    const seen = {};
+    const res = mockRes();
+    const note = 'Lidl chicken 200 g, fried in 1 tbsp olive oil';
+    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), seen))(req({ image: IMG, clarify: note, previous: { items: estimate.items } }), res);
+    expect(res.code).toBe(200);
+    const text = seen.body.messages[0].content[1].text;
+    expect(text).toContain(note);
+    expect(text).toContain('- Chicken breast: ~150 g, 248 kcal');
+    expect(seen.body.messages[0].content[0].type).toBe('image');
   });
 });

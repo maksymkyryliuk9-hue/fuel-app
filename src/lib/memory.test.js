@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import { buildMemory, memoryPayload, guessSummary } from './memory.js';
+
+const prod = (code, name, kcal = 200) => ({ code, name, brand: 'B', per100: { kcal, p: 20, c: 0, f: 10 } });
+const cat = (id, code, name, qty, store = 'Lidl IE') => ({ id, source: 'catalogue', product: prod(code, name), store, qty, unit: 'g' });
+const TODAY = new Date('2026-12-03T12:00:00Z');
+
+describe('food memory', () => {
+  const days = {
+    '2026-12-01': [cat('a', '1', 'Ribeye', 220), cat('b', '2', 'Sirloin', 250, 'Tesco IE')],
+    '2026-11-20': [cat('c', '1', 'Ribeye', 240)],
+    '2026-08-01': [cat('d', '1', 'Ribeye', 230), cat('e', '3', 'Old yoghurt', 150)],
+    '2026-12-02': [
+      { id: 'p1', source: 'photo', name: 'Steak & chips', qty: 1, clarify: 'Lidl ribeye 250 g', guess: 'Steak ~180 g' },
+      { id: 'p2', source: 'photo', name: 'Porridge', qty: 1.5 },
+      { id: 'p3', source: 'photo', name: 'Salad', qty: 1 }
+    ]
+  };
+
+  it('ranks products by how often and how recently they were picked, with the usual amount', () => {
+    const m = buildMemory(days, {}, TODAY);
+    expect(m.usual.map((u) => u.name)).toEqual(['Ribeye', 'Sirloin', 'Old yoghurt']);
+    expect(m.usual[0]).toMatchObject({ count: 3, typical: 230, store: 'Lidl IE', last: '2026-12-01' });
+    expect(m.usual[1].store).toBe('Tesco IE');
+  });
+
+  it('keeps clarified scans and portion changes as corrections, newest first', () => {
+    const m = buildMemory(days, {}, TODAY);
+    expect(m.corrections.map((c) => c.id)).toEqual(['p1', 'p2']);
+    expect(m.corrections[0]).toMatchObject({ note: 'Lidl ribeye 250 g', guess: 'Steak ~180 g', portion: null });
+    expect(m.corrections[1].portion).toBe(1.5);
+  });
+
+  it('leaves out what the user told it to forget', () => {
+    const m = buildMemory(days, { products: ['1'], notes: ['p1'] }, TODAY);
+    expect(m.usual.map((u) => u.name)).toEqual(['Sirloin', 'Old yoghurt']);
+    expect(m.corrections.map((c) => c.id)).toEqual(['p2']);
+  });
+
+  it('sends only what the server needs', () => {
+    const p = memoryPayload(buildMemory(days, {}, TODAY));
+    expect(Object.keys(p.usual[0]).sort()).toEqual(['brand', 'count', 'name', 'per100', 'store', 'typical', 'unit']);
+    expect(p.corrections[0]).not.toHaveProperty('id');
+    expect(guessSummary([{ name: 'Steak', grams: 180.4 }, { name: 'Chips', grams: 150 }])).toBe('Steak ~180 g, Chips ~150 g');
+  });
+});

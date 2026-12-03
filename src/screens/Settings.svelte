@@ -2,8 +2,9 @@
   import Screen from '../components/Screen.svelte';
   import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
-  import { db, exportBackup, importBackup, eraseAll, VERSION } from '../lib/store.svelte.js';
-  import { t, toast, osReducedMotion } from '../lib/ui.svelte.js';
+  import { db, exportBackup, importBackup, eraseAll, forgetMemory, VERSION } from '../lib/store.svelte.js';
+  import { t, fmt, toast, osReducedMotion, openSheet } from '../lib/ui.svelte.js';
+  import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
   import { iso } from '../lib/dates.js';
 
@@ -44,6 +45,17 @@
     const ok = importBackup(await f.text());
     toast(ok ? t('settings.importDone') : t('settings.importFail'));
     e.currentTarget.value = '';
+  }
+
+  const memory = $derived(buildMemory(db.days, db.memoryHidden));
+  let showAllUsual = $state(false);
+  const usualShown = $derived(showAllUsual ? memory.usual : memory.usual.slice(0, 6));
+
+  function clearMemory() {
+    if (!confirm(t('memory.clearConfirm'))) return;
+    for (const u of memory.usual) forgetMemory('products', u.code);
+    for (const c of memory.corrections) forgetMemory('notes', c.id);
+    toast(t('memory.cleared'));
   }
 
   function doErase() {
@@ -135,8 +147,53 @@
     </div>
   </section>
 
-  <h2 class="section rise" style="--i:7"><span class="num">05</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
-  <div class="grid3 rise" style="--i:7">
+  <h2 class="section rise" style="--i:7"><span class="num">05</span><span class="rule"></span><span>{t('memory.title')}</span></h2>
+  <section class="card rise" style="--i:7" aria-label={t('memory.title')}>
+    <div class="card-body">
+      <p class="note">{t('memory.intro')} <button class="link" onclick={() => openSheet('memoryInfo')}>{t('memory.howItWorks')}</button></p>
+      {#if !memory.usual.length && !memory.corrections.length}
+        <p class="note empty">{t('memory.empty')}</p>
+      {/if}
+      {#if memory.corrections.length}
+        <span class="label h">{t('memory.corrections')}</span>
+        <ul class="mem">
+          {#each memory.corrections as c (c.id)}
+            <li>
+              <span class="optt">
+                <span class="mname">{c.title}</span>
+                {#if c.note}<span class="note">{c.note}</span>{/if}
+                {#if c.portion}<span class="note">{t('memory.portion', { x: fmt().one(c.portion) })}</span>{/if}
+              </span>
+              <button class="forget" aria-label={t('memory.forget', { name: c.title })} onclick={() => forgetMemory('notes', c.id)}><Icon name="close" size={16} /></button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if memory.usual.length}
+        <span class="label h">{t('memory.usual')}</span>
+        <ul class="mem">
+          {#each usualShown as u (u.code)}
+            <li>
+              <span class="optt">
+                <span class="mname">{u.name}</span>
+                <span class="note">{[t('memory.picked', { n: u.count }), u.typical ? `~${fmt().int(u.typical)} ${u.unit}` : '', u.store].filter(Boolean).join(' · ')}</span>
+              </span>
+              <button class="forget" aria-label={t('memory.forget', { name: u.name })} onclick={() => forgetMemory('products', u.code)}><Icon name="close" size={16} /></button>
+            </li>
+          {/each}
+        </ul>
+        {#if memory.usual.length > 6}
+          <button class="btn small" onclick={() => (showAllUsual = !showAllUsual)}>{showAllUsual ? t('memory.showLess') : t('memory.showAll', { n: memory.usual.length })}</button>
+        {/if}
+      {/if}
+      {#if memory.usual.length || memory.corrections.length}
+        <button class="btn small danger" onclick={clearMemory}>{t('memory.clear')}</button>
+      {/if}
+    </div>
+  </section>
+
+  <h2 class="section rise" style="--i:8"><span class="num">06</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
+  <div class="grid3 rise" style="--i:8">
     {#each ['accent', 'units', 'sync'] as k (k)}
       <div class="dashed soon"><span class="label h">{t('settings.next.' + k)}</span><span class="note">{t('settings.next.' + k + 'Sub')}</span></div>
     {/each}
@@ -169,4 +226,11 @@
   .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }
   .soon .h { font-size: 0.9375em; color: var(--text); }
   .ver { text-align: center; }
+  .mem { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .mem li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .mem li:first-child { border-top: 0; }
+  .mname { font-weight: 700; }
+  .forget { width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line-2); background: transparent; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--muted); }
+  .empty { font-style: italic; }
+  .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; min-height: 24px; }
 </style>
