@@ -63,7 +63,7 @@
   }
 </script>
 
-<Screen {active} label={t('tab.settings')}>
+<Screen {active} id="settings" label={t('tab.settings')}>
   <header class="titles rise" style="--i:0">
     <p class="eyebrow-top">{t('settings.eyebrow')}</p>
     <h1 class="page-title">{t('tab.settings')}</h1>
@@ -220,7 +220,7 @@
   .pick[aria-pressed='true'] { border-color: var(--accent); }
   .pick-big { font-size: 1.25em; text-transform: uppercase; line-height: 1; }
   .small { min-height: 48px; font-size: 0.8125em; padding: 0 12px; }
-  .danger { color: var(--warn-text); border-color: rgba(229, 25, 95, 0.5); }
+  .danger { color: var(--warn-text); border-color: var(--warn-a50); }
   .field { display: flex; flex-direction: column; gap: 6px; }
   .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; }
   .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }

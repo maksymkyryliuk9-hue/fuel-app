@@ -9,6 +9,7 @@
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
   import { db } from './lib/store.svelte.js';
+  import { fade } from 'svelte/transition';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
   const FONTS = {
@@ -57,4 +58,7 @@
   <MemoryInfoSheet />
 {/if}
 
-{#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}
+<!-- Always mounted, so screen readers announce each message when its text appears. -->
+<div class="toast-region" role="status" aria-live="polite">
+  {#if ui.toast}{#key ui.toast}<div class="toast" out:fade={{ duration: 150 }}>{ui.toast}</div>{/key}{/if}
+</div>

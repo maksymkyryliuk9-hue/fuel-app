@@ -336,6 +336,9 @@
   .bl { bottom: 18px; left: 18px; border-bottom-width: 3px; border-left-width: 3px; border-radius: 0 0 0 8px; }
   .br { bottom: 18px; right: 18px; border-bottom-width: 3px; border-right-width: 3px; border-radius: 0 0 8px 0; }
   @keyframes sweep { from { transform: translateY(-100px); } to { transform: translateY(100px); } }
+  /* Reduced motion: no moving line; the viewfinder corners pulse instead while the photo is read. */
+  :global(.reduce) .sweep { display: none; }
+  :global(.reduce) .frame.busy .c { animation: pulse 1.2s ease-in-out infinite; }
   .sweep { position: absolute; left: 24px; right: 24px; top: 50%; height: 2px; background: var(--accent); animation: sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
   .status { margin: 0; min-height: 1.2em; text-align: center; font-size: 0.875em; font-weight: 700; color: var(--muted); }
   .err { color: var(--warn-text); }
@@ -349,11 +352,12 @@
   .acc { color: var(--accent); }
   .grow { flex: 1; }
   .grow2 { flex: 1.4; }
-  .search { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 48px; color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; min-height: 48px; color: var(--muted); transition: border-color var(--quick), box-shadow var(--quick); }
+  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; font-size: 1em; color: var(--text); }
   .products { display: flex; flex-direction: column; gap: 8px; }
   .product { background: var(--card); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; transition: border-color 0.3s; }
-  .product.added { border-color: rgba(200, 245, 60, 0.5); }
+  .product.added { border-color: var(--accent-a50); }
   .prow { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border: 0; background: transparent; text-align: left; }
   .pinfo { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .pname { font-size: 1em; font-weight: 600; text-transform: uppercase; line-height: 1.15; }

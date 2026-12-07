@@ -1,6 +1,7 @@
 <script>
   import Sheet from '../components/Sheet.svelte';
   import Seg from '../components/Seg.svelte';
+  import CountUp from '../components/CountUp.svelte';
   import { reveal } from '../lib/reveal.js';
   import { db } from '../lib/store.svelte.js';
   import { ui, t, fmt } from '../lib/ui.svelte.js';
@@ -40,12 +41,12 @@
   <div class="between end">
     <div class="avg">
       <span class="tiny">{t('week.dailyAvg')}</span>
-      <span class="num-xl big" style="color:{COLOR[macro]}">{#if past.length}{val(avg)}<span class="u"> {unit}</span>{:else}<span class="u none">{t('week.noData')}</span>{/if}</span>
+      <span class="num-xl big" style="color:{COLOR[macro]}">{#if past.length}<CountUp value={avg} format={val} /><span class="u"> {unit}</span>{:else}<span class="u none">{t('week.noData')}</span>{/if}</span>
     </div>
     {#if past.length}<span class="tag" style="background:{COLOR[macro]}">{t('week.onTarget', { n: hits, d: past.length })}</span>{/if}
   </div>
   <div class="chart" use:reveal role="img" aria-label={days.map((d) => `${dayLabel(d)} ${d.logged ? val(d.v) + ' ' + unit : '—'}`).join(', ')}>
-    <div class="target" style="bottom:{(target / top) * 100}%"><span>{t('week.target', { value: val(target) + ' ' + unit })}</span></div>
+    <div class="target" style="--p:{target / top}"><span>{t('week.target', { value: val(target) + ' ' + unit })}</span></div>
     {#each days as d, i (d.date)}
       <div class="col">
         <div class="bar" class:today={d.today} style="--v:{d.v / top}; --d:{i}; background:{COLOR[macro]}"></div>
@@ -64,10 +65,12 @@
   .u.none { font-size: 0.3em; font-family: var(--body); font-weight: 600; }
   .chart { position: relative; height: 190px; display: flex; align-items: flex-end; gap: 10px; border-bottom: 1px solid var(--line); }
   .col { flex: 1; height: 100%; display: flex; align-items: flex-end; }
-  .bar { width: 100%; height: 100%; border-radius: 10px 10px 4px 4px; transform-origin: bottom; transform: scaleY(0); transition: transform 0.7s var(--ease) calc(0.15s + var(--d) * 55ms), background-color 0.3s; }
+  .bar { width: 100%; height: 100%; border-radius: 10px 10px 4px 4px; transform-origin: bottom; transform: scaleY(0); transition: transform 0.6s var(--ease) calc(0.1s + var(--d) * 30ms), background-color var(--quick); }
   .chart:global(.in) .bar { transform: scaleY(var(--v)); }
+  /* After the first reveal, switching macro updates the bars together and quickly. */
+  .chart:global(.settled) .bar { transition: transform 280ms var(--ease), background-color var(--quick); }
   .bar.today { opacity: 0.45; }
-  .target { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--text); opacity: 0.6; z-index: 1; transition: bottom 0.5s var(--ease); }
+  .target { position: absolute; left: 0; right: 0; bottom: 0; border-top: 2px dashed var(--text); opacity: 0.6; z-index: 1; transform: translateY(calc(var(--p) * -190px)); transition: transform 280ms var(--ease); }
   .target span { position: absolute; left: 0; bottom: 4px; font-size: 0.6875em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; background: var(--sheet); padding-right: 6px; }
   .labels { display: flex; gap: 10px; margin-top: -8px; }
   .labels span { flex: 1; text-align: center; font-size: 0.6875em; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }

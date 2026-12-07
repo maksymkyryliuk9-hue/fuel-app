@@ -1,7 +1,8 @@
 <script>
   // Line + area chart in plain SVG. Points are positioned by date, so gaps between weigh-ins
   // show as real gaps in time. The line draws itself once when first visible; when the data
-  // changes, only this SVG updates.
+  // changes later (a new range or metric), the new line crossfades in instead of redrawing.
+  import { fade } from 'svelte/transition';
   import { reveal } from '../lib/reveal.js';
 
   let { points, span, label, minSpan = 0.6 } = $props(); // points: [{ x: 0..span, y }]
@@ -31,18 +32,22 @@
     <line x1="0" x2={W} y1="20" y2="20" />
     <line x1="0" x2={W} y1="85" y2="85" />
     <line x1="0" x2={W} y1="150" y2="150" />
-    <path class="area" d={shape.area} />
-    <polyline class="ln" points={shape.line} pathLength="1" />
-    <circle class="dot" cx={shape.last[0]} cy={shape.last[1]} r="5" />
+    {#key shape.line}
+      <g in:fade={{ duration: 200 }}>
+        <path class="area" d={shape.area} />
+        <polyline class="ln" points={shape.line} pathLength="1" />
+        <circle class="dot" cx={shape.last[0]} cy={shape.last[1]} r="5" />
+      </g>
+    {/key}
   </svg>
 {/if}
 
 <style>
   .chart { display: block; overflow: visible; }
-  line { stroke: #232326; stroke-width: 1; }
-  .area { fill: var(--accent); fill-opacity: 0.12; opacity: 0; transition: opacity 0.8s ease 0.9s; }
-  .ln { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1.4s var(--ease) 0.15s; }
-  .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; opacity: 0; transition: opacity 0.4s ease 1.4s; }
+  line { stroke: var(--grid); stroke-width: 1; }
+  .area { fill: var(--accent); fill-opacity: 0.12; opacity: 0; transition: opacity 0.6s var(--ease) 0.6s; }
+  .ln { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1s var(--ease) 0.1s; }
+  .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; opacity: 0; transition: opacity 0.3s var(--ease) 1s; }
   .chart:global(.in) .area, .chart:global(.in) .dot { opacity: 1; }
   .chart:global(.in) .ln { stroke-dashoffset: 0; }
 </style>

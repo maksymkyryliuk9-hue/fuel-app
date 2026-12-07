@@ -84,7 +84,7 @@
   const int = (n) => fmt().int(n);
 </script>
 
-<Screen {active} label={t('tab.fuel')}>
+<Screen {active} id="fuel" label={t('tab.fuel')}>
   <header class="between top rise" style="--i:0">
     <div class="titles">
       <div class="daynav">
@@ -123,7 +123,7 @@
         <Ring value={pct}><CountUp value={Math.round(pct * 100)} format={(n) => Math.round(n) + '%'} /></Ring>
         <div class="cal-nums">
           <span class="tiny">{t('fuel.eaten')}</span>
-          <span class="num-xl eaten"><CountUp value={tot.kcal} format={int} /></span>
+          <span class="num-xl eaten"><CountUp value={tot.kcal} format={int} countIn /></span>
           <span class="of">{t('fuel.ofTarget', { target: int(tg.kcal), mode: t('stats.modeName.' + db.profile.mode) })}</span>
         </div>
       </div>

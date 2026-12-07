@@ -1,9 +1,26 @@
 <script>
   // A tab's screen. All screens stay mounted so switching is instant and keeps scroll position.
-  // The staggered rise plays only the first time a screen is opened; later switches are a quick fade.
+  // The short staggered rise plays only the first time each screen is opened after the app is
+  // installed or updated; every other visit is a quick fade (or nothing, with reduced motion).
   import { reducedMotion } from '../lib/ui.svelte.js';
 
-  let { active, label, children } = $props();
+  let { active, id, label, children } = $props();
+
+  const BUILD = typeof __BUILD__ !== 'undefined' ? __BUILD__ : 'dev';
+  const KEY = 'fuel.intro';
+
+  /** True the first time this screen is shown in this build; remembers it on the device. */
+  function firstSinceUpdate() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      const seen = raw?.b === BUILD && Array.isArray(raw.s) ? raw.s : [];
+      if (seen.includes(id)) return false;
+      localStorage.setItem(KEY, JSON.stringify({ b: BUILD, s: [...seen, id] }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   let seen = false;
   let mode = $state('');
@@ -21,11 +38,13 @@
   $effect(() => {
     if (!active) return;
     clearTimeout(timer);
-    if (reducedMotion()) {
+    const intro = !seen && firstSinceUpdate();
+    if (reducedMotion() || (!seen && !intro)) {
       mode = '';
     } else {
       mode = seen ? 'switching' : 'entering';
-      timer = setTimeout(() => (mode = ''), seen ? 200 : 1300);
+      // Longest entrance: 6 × 30 ms stagger + 240 ms rise, or the sticker's 150 + 300 ms pop.
+      timer = setTimeout(() => (mode = ''), seen ? 200 : 500);
     }
     seen = true;
     requestAnimationFrame(() => window.scrollTo(0, scrollY.value));

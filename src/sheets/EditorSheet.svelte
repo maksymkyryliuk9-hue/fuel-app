@@ -145,6 +145,8 @@
   .center { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; }
   input#ed-input { width: 100%; max-width: 170px; text-align: center; background: transparent; border: 0; outline: none; color: var(--accent); font-family: var(--label); font-size: 3.25em; font-weight: 700; line-height: 1; padding: 0; }
   input#ed-input.bad { color: var(--warn-text); }
+  /* Keyboard focus: the big number gets an accent underline (the outline is off for looks). */
+  input#ed-input:focus-visible, .bf input:focus-visible { outline: none; box-shadow: 0 2px 0 var(--accent); border-radius: 0; }
   .presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .presets .chip { font-family: var(--label); font-size: 0.875em; letter-spacing: 0; text-transform: none; }
   .presets .chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
