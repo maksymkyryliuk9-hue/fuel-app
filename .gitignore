@@ -3,3 +3,6 @@ dist
 .vercel
 .env*
 *.log
+
+# Local design-review archive (Impeccable critique snapshots)
+.impeccable/
