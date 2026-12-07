@@ -1,11 +1,15 @@
 <script>
-  // Animated number. It writes straight to its own text node on each frame, so a count-up
-  // never re-renders anything else. Counts up from 0 the first time it is seen, then tweens
-  // between old and new values when the number changes.
+  // Animated number. It writes straight to its own text node on each frame, so a tween never
+  // re-renders anything else.
+  // - countIn: count up from 0 the first time it is seen (only for the one number that should
+  //   carry the first-load moment). Otherwise it shows its real value straight away.
+  // - Later changes tween from what is on screen to the new value, quickly.
+  // - Reduced motion: no tween; the changed number flashes the accent colour instead.
+  // Screen readers get the final value from a hidden copy, never a half-way number.
   import { onMount } from 'svelte';
   import { reducedMotion } from '../lib/ui.svelte.js';
 
-  let { value, format = (n) => String(Math.round(n)), duration = 800 } = $props();
+  let { value, format = (n) => String(Math.round(n)), countIn = false, duration = 600, updateDuration = 400 } = $props();
 
   let el;
   let shown = 0;
@@ -22,16 +26,28 @@
     node.data = format(n);
   }
 
-  function tween(from, to) {
+  function flash() {
+    if (!el?.animate) return;
+    const accent = getComputedStyle(el).getPropertyValue('--accent').trim() || '#c8f53c';
+    el.animate([{ color: accent }, {}], { duration: 600, easing: 'ease-out' });
+  }
+
+  function tween(from, to, ms) {
     cancelAnimationFrame(raf);
-    if (reducedMotion() || from === to) {
+    if (from === to) {
       shown = to;
       paint(to);
       return;
     }
+    if (reducedMotion()) {
+      shown = to;
+      paint(to);
+      if (started) flash();
+      return;
+    }
     const t0 = performance.now();
     const step = (now) => {
-      const p = Math.min(1, (now - t0) / duration);
+      const p = Math.min(1, (now - t0) / ms);
       const e = 1 - Math.pow(1 - p, 3);
       shown = from + (to - from) * e;
       paint(shown);
@@ -41,11 +57,17 @@
   }
 
   onMount(() => {
-    paint(reducedMotion() ? value : 0);
+    if (!countIn || reducedMotion()) {
+      shown = value;
+      paint(value);
+      started = true;
+      return () => cancelAnimationFrame(raf);
+    }
+    paint(0);
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting) && !started) {
         started = true;
-        tween(0, value);
+        tween(0, value, duration);
         io.disconnect();
       }
     });
@@ -56,12 +78,12 @@
     };
   });
 
-  // Value or format changes after the first reveal: tween from what is on screen now.
+  // Value or format changes after the first paint: tween from what is on screen now.
   $effect(() => {
     const v = value;
     format;
-    if (started) tween(shown, v);
+    if (started) tween(shown, v, updateDuration);
   });
 </script>
 
-<span bind:this={el}></span>
+<span class="cu" bind:this={el} aria-hidden="true"></span><span class="sr-only">{format(value)}</span>

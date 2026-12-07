@@ -32,12 +32,12 @@
   const kSteps = (n) => fmt().one(n / 1000).replace(/[.,]0$/, '') + 'k';
 
   const SEG = [
-    { k: 'bmr', color: '#3a3a3e' },
-    { k: 'neat', color: '#5a5a60' },
-    { k: 'steps', color: '#8fa86a' },
-    { k: 'labour', color: '#3ddc84' },
+    { k: 'bmr', color: 'var(--line-2)' },
+    { k: 'neat', color: 'var(--neat)' },
+    { k: 'steps', color: 'var(--fat)' },
+    { k: 'labour', color: 'var(--protein)' },
     { k: 'lift', color: 'var(--accent)' },
-    { k: 'tef', color: '#f4f4f1' }
+    { k: 'tef', color: 'var(--text)' }
   ];
   const DAYS = [
     { k: 'work', steps: () => p.workSteps, gym: false },
@@ -65,16 +65,16 @@
   }
 </script>
 
-<Screen {active} label={t('tab.stats')}>
+<Screen {active} id="stats" label={t('tab.stats')}>
   <header class="titles rise" style="--i:0">
     <p class="eyebrow-top">{t('stats.eyebrow')}</p>
     <h1 class="page-title">{t('tab.stats')}</h1>
   </header>
 
-  <div class="rise" style="--i:0"><Seg options={pages} value={ui.statsPage} onchange={goPage} label={t('stats.pages')} role="tabs" tone="on-bg" /></div>
+  <div class="rise" style="--i:0"><Seg options={pages} value={ui.statsPage} onchange={goPage} label={t('stats.pages')} role="tabs" controls="stats-panel" tone="on-bg" /></div>
 
   {#if ui.statsPage === 'burn'}
-    <div class="stack" role="tabpanel">
+    <div class="stack" role="tabpanel" id="stats-panel" aria-label={pages.find((x) => x.value === ui.statsPage).label}>
       <p class="headline rise" style="--i:1">
         {#each [tSplit('stats.burnHead', 'kcal', { kcal: int(weekly) + ' ' + t('common.kcal'), mode: t('stats.modeName.' + p.mode), target: int(tg.kcal) })] as h}{h[0]}<span class="hl">{h[1]}</span>{h[2]}{/each}
       </p>
@@ -172,7 +172,7 @@
       <button class="btn primary cta rise" style="--i:10" onclick={() => goPage('body')}>{t('stats.bodyFfmi')}<Icon name="arrow" size={18} stroke={2.6} /></button>
     </div>
   {:else}
-    <div class="stack" role="tabpanel">
+    <div class="stack" role="tabpanel" id="stats-panel" aria-label={pages.find((x) => x.value === ui.statsPage).label}>
       <p class="headline rise" style="--i:1">
         {#each [tSplit('stats.ffmiHead', 'value', { value: one(ff.value), band: t('band.' + band).toLowerCase() })] as h}{h[0]}<span class="hl">{h[1]}</span>{h[2]}{/each}
         {ff.value < 22 ? t('stats.ffmiTail.low') : t('stats.ffmiTail.high')}
@@ -211,9 +211,9 @@
           </div>
           <div class="scale" use:reveal>
             <div class="zones">
-              {#each [[2, '#232326'], [2, '#3a3a3e'], [2, '#5a6b3a'], [1, '#8fb82e'], [2, '#b5e03a'], [3, '#e6ff8a']] as z}<span style="flex:{z[0]}; background:{z[1]}"></span>{/each}
+              {#each [[2, 'var(--zone-1)'], [2, 'var(--zone-2)'], [2, 'var(--zone-3)'], [1, 'var(--zone-4)'], [2, 'var(--zone-5)'], [3, 'var(--zone-6)']] as z}<span style="flex:{z[0]}; background:{z[1]}"></span>{/each}
             </div>
-            <span class="marker" style="--x:{clamp((ff.value - 16) / 12, 0, 1)}"></span>
+            <span class="mtrack" style="--x:{clamp((ff.value - 16) / 12, 0, 1)}"><span class="marker"></span></span>
           </div>
           <div class="ticks label">{#each [16, 18, 20, 22, 23, 25, 28] as n}<span>{n}</span>{/each}</div>
           <p class="note">{t('stats.ffmiNote')}</p>
@@ -240,11 +240,11 @@
   .wday.gym { color: var(--accent); }
   .wcode { font-size: 0.6875em; font-weight: 700; color: var(--muted); }
   .toggle { min-height: 52px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; font-family: var(--label); font-size: 0.9375em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-  .chev { color: var(--accent); display: inline-flex; transition: transform 0.4s var(--ease); }
+  .chev { color: var(--accent); display: inline-flex; transition: transform 200ms var(--ease); }
   .chev.open { transform: rotate(180deg); }
   .days { gap: 10px; }
   .day { border-radius: 22px; }
-  .day.gymday { border-color: rgba(200, 245, 60, 0.35); }
+  .day.gymday { border-color: var(--accent-a35); }
   .dk { font-size: 1.75em; color: var(--accent); }
   .code { font-size: 0.75em; font-weight: 600; }
   .dname { font-size: 1em; font-weight: 600; text-transform: uppercase; }
@@ -269,7 +269,10 @@
   .scale { position: relative; padding-top: 6px; }
   .zones { display: flex; gap: 3px; height: 14px; }
   .zones span { border-radius: 4px; }
-  .marker { position: absolute; top: 0; left: 0; width: 4px; height: 26px; margin-left: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 2px var(--bg); transform: translateX(0); transition: left 1s var(--ease) 0.2s; }
-  .scale:global(.in) .marker { left: calc(var(--x) * 100%); }
+  /* The marker rides a full-width track so it can move with transform (no layout per frame). */
+  .mtrack { position: absolute; top: 0; left: 0; right: 0; height: 26px; pointer-events: none; transform: translateX(0); transition: transform 0.6s var(--ease) 0.1s; }
+  .scale:global(.in) .mtrack { transform: translateX(calc(var(--x) * 100%)); }
+  .scale:global(.settled) .mtrack { transition: transform 0.45s var(--ease); }
+  .marker { position: absolute; top: 0; left: -2px; width: 4px; height: 26px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 2px var(--bg); }
   .ticks { display: flex; justify-content: space-between; font-size: 0.75em; color: var(--muted); font-weight: 600; }
 </style>

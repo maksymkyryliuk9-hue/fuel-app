@@ -10,22 +10,27 @@
   let panel;
   const opener = sheetOpener();
 
+  const IN_MS = 420;
+  const OUT_MS = 240;
+  // Reduced motion: the panel fades instead of sliding, so opening and closing still read.
   function slide(node, { out = false } = {}) {
-    if (reducedMotion()) return { duration: 0 };
+    if (reducedMotion()) return { duration: 150, css: (k) => `opacity: ${k};` };
     return {
-      duration: out ? 260 : 460,
+      duration: out ? OUT_MS : IN_MS,
       easing: out ? (x) => x * x : (x) => 1 - Math.pow(1 - x, 3),
       css: (k) => `transform: translateY(${(1 - k) * 100}%);`
     };
   }
-  function dim(node) {
-    if (reducedMotion()) return { duration: 0 };
-    return { duration: 300, css: (k) => `opacity: ${k};` };
+  function dim(node, { out = false } = {}) {
+    return { duration: reducedMotion() ? 150 : out ? OUT_MS : 300, css: (k) => `opacity: ${k};` };
   }
 
   onMount(() => {
+    // Focus the dialog at once (screen readers announce it), then move into the first field once
+    // the slide has finished, so a phone keyboard doesn't rise while the sheet is still moving.
+    panel.focus({ preventScroll: true });
     const f = panel.querySelector('[data-autofocus]') || panel.querySelector('button, input');
-    setTimeout(() => f?.focus({ preventScroll: true }), 60);
+    const focusTimer = setTimeout(() => panel.contains(document.activeElement) && f?.focus({ preventScroll: true }), reducedMotion() ? 0 : IN_MS);
     // Escape must work even when focus has dropped to the page (e.g. after a row collapses).
     const onWinKey = (e) => {
       if (e.key === 'Escape' && !panel.contains(document.activeElement)) {
@@ -38,6 +43,7 @@
     };
     window.addEventListener('keydown', onWinKey);
     return () => {
+      clearTimeout(focusTimer);
       window.removeEventListener('keydown', onWinKey);
       // Wait for the page behind to leave the inert state, then hand focus back.
       if (opener) setTimeout(() => document.contains(opener) && opener.focus({ preventScroll: true }), 0);
@@ -65,7 +71,7 @@
   }
 </script>
 
-<div class="backdrop" transition:dim onclick={closeSheet} aria-hidden="true"></div>
+<div class="backdrop" in:dim out:dim={{ out: true }} onclick={closeSheet} aria-hidden="true"></div>
 <div class="panel" class:tall role="dialog" tabindex="-1" aria-modal="true" aria-label={label} bind:this={panel} {onkeydown} in:slide out:slide={{ out: true }}>
   <div class="grabber" aria-hidden="true"></div>
   <div class="between head">
@@ -79,13 +85,13 @@
 </div>
 
 <style>
-  .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(5, 5, 6, 0.72); }
+  .backdrop { position: fixed; inset: 0; z-index: 40; background: var(--scrim); }
   .panel {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; max-width: 560px; margin: 0 auto;
     max-height: calc(100dvh - 40px - var(--safe-top)); overflow-y: auto; overscroll-behavior: contain;
     background: var(--sheet); border-top: 1px solid var(--line); border-radius: 28px 28px 0 0;
     padding: 10px 18px calc(24px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 16px;
-    box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 -20px 60px var(--shadow);
   }
   .panel.tall { height: calc(100dvh - 40px - var(--safe-top)); }
   .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line-2); align-self: center; flex-shrink: 0; }

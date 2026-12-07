@@ -108,7 +108,7 @@
   const dateShort = (iso) => fmt().date(fromIso(iso), { day: 'numeric', month: 'short' });
 </script>
 
-<Screen {active} label={t('tab.trends')}>
+<Screen {active} id="trends" label={t('tab.trends')}>
   <header class="between top rise" style="--i:0">
     <div class="titles">
       <p class="eyebrow-top">{t('trends.eyebrow')}</p>
@@ -133,14 +133,12 @@
           <span class="num-xl now">{fv(points[points.length - 1].y)}<span class="u"> {unit}</span></span>
           <span class="tag">{metric === 'calories' ? fmt().signedInt(change) : fmt().signedOne(change)} {unit}</span>
         </div>
-        {#key range + metric}
-          <LineChart
+        <LineChart
             {points}
             span={D}
             minSpan={metric === 'calories' ? 150 : 0.6}
             label={t('trends.chartLabel', { metric: t('trends.metric.' + metric), range: rangeName, from: fv(points[0].y), to: fv(points[points.length - 1].y) })}
           />
-        {/key}
         <div class="between axis">
           <span>{dateShort(start)}</span>
           <span>{t('trends.low', { value: fv(Math.min(...points.map((p) => p.y))) })} · {t('trends.high', { value: fv(Math.max(...points.map((p) => p.y))) })}</span>
@@ -189,7 +187,8 @@
 
 <style>
   .top { align-items: flex-end; }
-  .titles { display: flex; flex-direction: column; gap: 6px; }
+  .titles { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .tile .tiny { overflow-wrap: anywhere; hyphens: auto; }
   .chips { flex-wrap: wrap; gap: 8px; }
   .now { font-size: 2.5em; }
   .u { font-size: 0.4em; color: var(--muted); }
