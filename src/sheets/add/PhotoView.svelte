@@ -110,7 +110,12 @@
   {@const r = scan.result}
   <section class="card">
     <div class="card-body">
-      <div class="between"><span class="tag">{t('add.estimate', { pct: Math.round(r.confidence * 100) })}</span></div>
+      <div class="between rhead">
+        <span class="tag">{t('add.estimate', { pct: Math.round(r.confidence * 100) })}</span>
+        {#if !clarifying}
+          <button class="chip edit" disabled={scan.status === 'busy'} onclick={openClarify}><Icon name="edit" size={14} />{t('add.clarify')}</button>
+        {/if}
+      </div>
       <span class="label rtitle">{r.title}</span>
       <ul class="parts">
         {#each r.items as it}
@@ -130,10 +135,6 @@
       {#if r.clarified}<p class="note"><b>{t('add.yourNote')}</b> {r.clarified}</p>{/if}
     </div>
   </section>
-  <div class="row">
-    <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
-    <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
-  </div>
   {#if clarifying}
     <div class="clarify">
       <label class="field">
@@ -145,9 +146,11 @@
         <button class="btn primary grow2" disabled={scan.status === 'busy' || !clarifyText.trim()} onclick={sendClarify}>{t('add.clarifySend')}</button>
       </div>
     </div>
-  {:else}
-    <button class="btn" disabled={scan.status === 'busy'} onclick={openClarify}><Icon name="edit" size={18} />{t('add.clarify')}</button>
   {/if}
+  <div class="row">
+    <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
+    <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
+  </div>
 {:else}
   <div class="grid2">
     <button class="btn primary" data-autofocus disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
@@ -185,6 +188,8 @@
   .grow { flex: 1; }
   .grow2 { flex: 1.4; }
   .clarify { display: flex; flex-direction: column; gap: 10px; }
+  .rhead { flex-wrap: wrap; }
+  .edit { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
   .field { display: flex; flex-direction: column; gap: 6px; }
   .field textarea { border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 12px 14px; font: inherit; font-size: 1em; color: var(--text); width: 100%; resize: vertical; min-height: 84px; }
 </style>

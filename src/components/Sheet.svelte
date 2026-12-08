@@ -94,6 +94,8 @@
     box-shadow: 0 -20px 60px var(--shadow);
   }
   .panel.tall { height: calc(100dvh - 40px - var(--safe-top)); }
+  /* Content taller than the sheet scrolls; no row may shrink to make room (rows that scroll sideways would collapse to 0). */
+  .panel > :global(*) { flex-shrink: 0; }
   .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line-2); align-self: center; flex-shrink: 0; }
   .titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 </style>
