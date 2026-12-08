@@ -25,6 +25,9 @@
     if (c === 'bad_key') return t('add.badKey');
     if (c === 'no_credit') return t('add.noCredit');
     if (c === 'access_code') return t('add.needCode');
+    if (c === 'timeout') return t('add.timeout');
+    if (c === 'busy' || c === 'model_error') return t('add.busy');
+    if (c === 'no_food') return t('add.noFood');
     return t('add.scanError');
   }
 

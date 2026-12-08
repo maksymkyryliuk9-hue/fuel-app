@@ -24,7 +24,9 @@ async function call(path, { method = 'GET', body, timeout = 45000 } = {}) {
       body: body ? JSON.stringify(body) : undefined
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(data.error || 'server_error', res.status);
+    // Vercel's own limits answer with a page, not JSON: 504 when the function ran out of time,
+    // 413 when the request was too large.
+    if (!res.ok) throw new ApiError(data.error || { 504: 'timeout', 413: 'bad_image' }[res.status] || 'server_error', res.status);
     return data;
   } catch (e) {
     if (e instanceof ApiError) throw e;
@@ -36,7 +38,7 @@ async function call(path, { method = 'GET', body, timeout = 45000 } = {}) {
 
 /** extra: { store, recent } for store-aware estimates, plus { clarify, previous } when the user corrects one. */
 export function analyzePhoto(imageBase64, lang, extra = {}) {
-  return call('/api/analyze', { method: 'POST', body: { image: imageBase64, lang, ...extra }, timeout: 90000 });
+  return call('/api/analyze', { method: 'POST', body: { image: imageBase64, lang, ...extra }, timeout: 70000 });
 }
 
 export function searchCatalogue(q, store) {
