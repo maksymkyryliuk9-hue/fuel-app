@@ -24,6 +24,12 @@ describe('food memory', () => {
     expect(m.usual[1].store).toBe('Tesco IE');
   });
 
+  it('counts packs scanned by barcode alongside catalogue picks', () => {
+    const scanned = { id: 'x', source: 'barcode', product: prod('1', 'Ribeye'), qty: 260, unit: 'g' };
+    const m = buildMemory({ ...days, '2026-12-03': [scanned] }, {}, TODAY);
+    expect(m.usual[0]).toMatchObject({ name: 'Ribeye', count: 4, store: 'Lidl IE' });
+  });
+
   it('keeps clarified scans and portion changes as corrections, newest first', () => {
     const m = buildMemory(days, {}, TODAY);
     expect(m.corrections.map((c) => c.id)).toEqual(['p1', 'p2']);

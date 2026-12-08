@@ -28,7 +28,7 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
     const ageDays = Math.max(0, (now - Date.parse(date)) / DAY) || 0;
     for (const it of items) {
       if (!it) continue;
-      if (it.source === 'catalogue' && it.product?.code && !hideP.has(it.product.code)) {
+      if ((it.source === 'catalogue' || it.source === 'barcode') && it.product?.code && !hideP.has(it.product.code)) {
         const p = it.product;
         let u = byCode.get(p.code);
         if (!u) {

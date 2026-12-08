@@ -1,0 +1,210 @@
+<script>
+  // Scan a pack's barcode (live camera), or read it from a photo, or type the digits.
+  // The code is looked up in Open Food Facts through /api/catalogue?barcode=.
+  import { onMount, onDestroy, tick } from 'svelte';
+  import Icon from '../../components/Icon.svelte';
+  import ProductAmount from './ProductAmount.svelte';
+  import { t, fmt } from '../../lib/ui.svelte.js';
+  import { lookupBarcode } from '../../lib/api.js';
+  import { startScan, decodeImage, cameraAvailable, warmUp } from '../../lib/barcode.js';
+  import { normaliseGtin } from '../../lib/gtin.js';
+
+  let { log, added, go, errorText } = $props();
+  const int = (n) => fmt().int(n);
+
+  // phase: starting | scanning | denied | nocamera | loadfail | looking | found | notfound | error
+  let phase = $state('starting');
+  let code = $state('');
+  let product = $state(null);
+  let message = $state('');
+  let typed = $state('');
+  let video = $state();
+  let photoInput = $state();
+  let stopCam = null;
+  let gone = false;
+  let addedOnce = $state(false);
+
+  const camOk = cameraAvailable();
+
+  async function startCamera() {
+    message = '';
+    if (!camOk) {
+      phase = 'nocamera';
+      return;
+    }
+    phase = 'starting';
+    await tick();
+    try {
+      const stop = await startScan(video, (c) => {
+        stopCam = null;
+        lookup(c);
+      });
+      if (gone) return stop();
+      stopCam = stop;
+      if (phase === 'starting') phase = 'scanning';
+    } catch (e) {
+      if (gone) return;
+      const name = e?.name || '';
+      phase = name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError' ? 'nocamera' : 'loadfail';
+    }
+  }
+
+  function stopCamera() {
+    stopCam?.();
+    stopCam = null;
+  }
+
+  async function lookup(c) {
+    stopCamera();
+    code = c;
+    product = null;
+    message = '';
+    phase = 'looking';
+    try {
+      const r = await lookupBarcode(c);
+      if (gone) return;
+      product = r.product;
+      phase = 'found';
+    } catch (e) {
+      if (gone) return;
+      if (e?.code === 'not_found') phase = 'notfound';
+      else {
+        phase = 'error';
+        message = e?.code === 'bad_barcode' ? t('bc.invalid') : errorText(e);
+      }
+    }
+  }
+
+  async function onPhoto(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    stopCamera();
+    message = '';
+    try {
+      const c = await decodeImage(file);
+      if (c) return lookup(c);
+      message = t('bc.noneInPhoto');
+    } catch {
+      message = t('bc.loadFail');
+    }
+    if (phase === 'scanning' || phase === 'starting') phase = 'nocamera';
+  }
+
+  function submitTyped(e) {
+    e.preventDefault();
+    const c = normaliseGtin(typed);
+    if (!c) {
+      message = t('bc.invalid');
+      return;
+    }
+    lookup(c);
+  }
+
+  function addProduct(grams) {
+    const p = product;
+    log({ name: p.name, brand: p.brand, source: 'barcode', product: $state.snapshot(p), base: p.per100, baseQty: 100, qty: grams, unit: p.liquid ? 'ml' : 'g' });
+    addedOnce = true;
+    added(false);
+  }
+
+  function again() {
+    product = null;
+    code = '';
+    typed = '';
+    addedOnce = false;
+    startCamera();
+  }
+
+  onMount(() => {
+    warmUp();
+    startCamera();
+  });
+  onDestroy(() => {
+    gone = true;
+    stopCamera();
+  });
+
+  const live = $derived(phase === 'starting' || phase === 'scanning');
+</script>
+
+{#if phase !== 'found'}
+  <div class="frame" class:live>
+    <video bind:this={video} class:on={phase === 'scanning'} muted playsinline aria-hidden="true"></video>
+    {#if !live}
+      <span class="placeholder"><Icon name="barcode" size={40} stroke={1.6} /></span>
+    {/if}
+    <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+    {#if phase === 'scanning'}<span class="laser" aria-hidden="true"></span>{/if}
+  </div>
+{/if}
+
+<p class="status" aria-live="polite">
+  {#if message}<span class="err">{message}</span>
+  {:else if phase === 'starting'}{t('bc.starting')}
+  {:else if phase === 'scanning'}{t('bc.point')}
+  {:else if phase === 'looking'}{t('bc.looking', { code })}
+  {:else if phase === 'denied'}<span class="err">{t('bc.denied')}</span>
+  {:else if phase === 'nocamera'}{t('bc.noCamera')}
+  {:else if phase === 'loadfail'}<span class="err">{t('bc.loadFail')}</span>
+  {:else if phase === 'notfound'}{t('bc.notFound', { code })}{/if}
+</p>
+
+{#if phase === 'found' && product}
+  <section class="card found" class:added={addedOnce}>
+    <div class="card-body">
+      <div class="between"><span class="tag outline">{product.code}</span>{#if addedOnce}<span class="tag">{t('bc.added')}</span>{/if}</div>
+      <div class="pinfo">
+        <span class="label pname">{product.name}</span>
+        <span class="psub">{[product.brand, product.quantity].filter(Boolean).join(' · ')}</span>
+        <span class="psub"><b class="acc">{int(product.per100.kcal)} {t('common.kcal')}</b> {t('add.per100')} · {t('macro.short', { p: fmt().one(product.per100.p), c: fmt().one(product.per100.c), f: fmt().one(product.per100.f) })}</span>
+      </div>
+      {#key product.code}<ProductAmount {product} idPrefix="bc" onadd={addProduct} />{/key}
+    </div>
+  </section>
+  <button class="btn" onclick={again}><Icon name="barcode" size={18} />{t('bc.again')}</button>
+  <p class="note">{t('bc.source')}</p>
+{:else if phase === 'notfound'}
+  <div class="grid2">
+    <button class="btn primary" onclick={() => go('quick')}>{t('bc.useQuick')}</button>
+    <button class="btn" onclick={again}>{t('bc.again')}</button>
+  </div>
+{:else if phase === 'error' || phase === 'loadfail'}
+  {#if camOk}<button class="btn" onclick={again}>{t('bc.retry')}</button>{/if}
+{/if}
+
+{#if phase !== 'found' && phase !== 'looking'}
+  <div class="fallbacks">
+    <input bind:this={photoInput} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
+    <button class="btn" onclick={() => photoInput.click()}><Icon name="camera" size={18} />{t('bc.photo')}</button>
+    <form class="typed" onsubmit={submitTyped}>
+      <label class="sr-only" for="bc-number">{t('bc.number')}</label>
+      <input id="bc-number" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="search" placeholder={t('bc.numberPh')} bind:value={typed} />
+      <button class="btn primary" type="submit" disabled={typed.replace(/\D/g, '').length < 8}>{t('bc.find')}</button>
+    </form>
+  </div>
+{/if}
+
+<style>
+  .frame { position: relative; height: 220px; background: var(--bg); border: 1px solid var(--line); border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--muted); overflow: hidden; flex-shrink: 0; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s; }
+  video.on { opacity: 1; }
+  .placeholder { position: relative; }
+  .c { position: absolute; width: 28px; height: 28px; border: 0 solid var(--accent); z-index: 1; }
+  .tl { top: 18px; left: 18px; border-top-width: 3px; border-left-width: 3px; border-radius: 8px 0 0 0; }
+  .tr { top: 18px; right: 18px; border-top-width: 3px; border-right-width: 3px; border-radius: 0 8px 0 0; }
+  .bl { bottom: 18px; left: 18px; border-bottom-width: 3px; border-left-width: 3px; border-radius: 0 0 0 8px; }
+  .br { bottom: 18px; right: 18px; border-bottom-width: 3px; border-right-width: 3px; border-radius: 0 0 8px 0; }
+  .laser { position: absolute; left: 30px; right: 30px; top: 50%; height: 2px; background: var(--accent); box-shadow: 0 0 12px var(--accent); z-index: 1; }
+  .status { margin: 0; min-height: 1.2em; text-align: center; font-size: 0.875em; font-weight: 700; color: var(--muted); }
+  .err { color: var(--warn-text); }
+  .found { border-color: var(--line); }
+  .found.added { border-color: var(--accent-a50); }
+  .pinfo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .pname { font-size: 1.125em; font-weight: 600; text-transform: uppercase; line-height: 1.15; }
+  .psub { font-size: 0.75em; color: var(--muted); }
+  .acc { color: var(--accent); }
+  .fallbacks { display: flex; flex-direction: column; gap: 10px; }
+  .typed { display: flex; gap: 8px; }
+  .typed input { flex: 1; min-width: 0; min-height: 52px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); padding: 0 18px; font-family: var(--label); font-size: 1.0625em; letter-spacing: 0.08em; }
+</style>

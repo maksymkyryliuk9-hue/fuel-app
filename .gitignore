@@ -6,3 +6,4 @@ dist
 
 # Local design-review archive (Impeccable critique snapshots)
 .impeccable/
+e2e-out/

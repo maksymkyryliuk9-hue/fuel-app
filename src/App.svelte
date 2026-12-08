@@ -8,6 +8,7 @@
   import WeekSheet from './sheets/WeekSheet.svelte';
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
+  import SaveMealSheet from './sheets/SaveMealSheet.svelte';
   import { db } from './lib/store.svelte.js';
   import { fade } from 'svelte/transition';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
@@ -53,9 +54,11 @@
 {:else if ui.sheet?.kind === 'week'}
   <WeekSheet opts={ui.sheet} />
 {:else if ui.sheet?.kind === 'add'}
-  <AddFoodSheet opts={ui.sheet} />
+  {#key ui.sheet}<AddFoodSheet opts={ui.sheet} />{/key}
 {:else if ui.sheet?.kind === 'memoryInfo'}
   <MemoryInfoSheet />
+{:else if ui.sheet?.kind === 'saveMeal'}
+  <SaveMealSheet opts={ui.sheet} />
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->
