@@ -186,9 +186,9 @@ export function createHandler(clientFactory = getClient) {
         notes: out.notes
       });
     } catch (e) {
-      // The photo never got analysed (timed out or failed), so the scan shouldn't count against today's limit.
-      await refund(req);
       // Log the API's own error type and message (never the key) so Vercel's logs show the cause.
+      // The photo never got analysed, so the scan shouldn't count against today's limit.
+      await refund(req);
       if (e instanceof Anthropic.APIConnectionTimeoutError) {
         console.error('anthropic timeout after', Date.now() - started, 'ms');
         return res.status(504).json({ error: 'timeout' });

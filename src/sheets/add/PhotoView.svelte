@@ -10,7 +10,10 @@
   import { buildMemory, memoryPayload, guessSummary } from '../../lib/memory.js';
   import { STORES, savedStore, rememberStore } from './stores.js';
 
-  let { log, added, errorText } = $props();
+  let { log, added, errorText: sharedErrorText } = $props();
+  // Failures only a photo scan has; everything else (offline, limits, keys) reads the same as in search.
+  const SCAN_ERRORS = { timeout: 'add.timeout', busy: 'add.busy', model_error: 'add.busy', no_food: 'add.noFood' };
+  const errorText = (e) => (SCAN_ERRORS[e?.code] ? t(SCAN_ERRORS[e.code]) : sharedErrorText(e));
   const int = (n) => fmt().int(n);
 
   let scan = $state({ status: 'idle', preview: '', base64: '', result: null, error: '' });
