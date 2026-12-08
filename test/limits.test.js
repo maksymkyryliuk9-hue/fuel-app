@@ -168,6 +168,27 @@ describe('access code as owner bypass', () => {
     err.mockRestore();
   });
 
+  it('gives the scan back when the model runs out of time', async () => {
+    process.env.SCAN_DAILY_LIMIT = '1';
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    const slow = () => new Anthropic({ apiKey: 'k', maxRetries: 0, fetch: hang });
+    vi.useFakeTimers();
+    try {
+      const timedOut = mockRes();
+      const done = createHandler(slow)(scan(), timedOut);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await done;
+      expect(timedOut.code).toBe(504);
+    } finally {
+      vi.useRealTimers();
+    }
+    const ok = mockRes();
+    await createHandler(client)(scan(), ok);
+    expect(ok.code).toBe(200);
+    err.mockRestore();
+  });
+
   it('fails open if the limiter is down', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 't';
