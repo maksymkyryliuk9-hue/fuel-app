@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
 import { createHandler } from '../api/analyze.js';
 import { _resetMemory } from '../api/_shared.js';
@@ -56,7 +56,7 @@ describe('analyze function', () => {
     expect(seen.body.model).toBe('claude-opus-5-5');
     expect(seen.body.fallbacks).toBe('default');
     expect(seen.body.output_config.format.type).toBe('json_schema');
-    expect(seen.body.output_config.effort).toBe('medium');
+    expect(seen.body.output_config.effort).toBe('low');
     expect(seen.body.messages[0].content[0]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg' } });
     expect(seen.body.system).toContain('Russian');
     expect(String(new Headers(seen.headers).get('anthropic-beta'))).toContain('server-side-fallback-2026-07-01');
@@ -144,5 +144,37 @@ describe('store-aware estimates and clarifications', () => {
     expect(text).toContain(note);
     expect(text).toContain('- Chicken breast: ~150 g, 248 kcal');
     expect(seen.body.messages[0].content[0].type).toBe('image');
+  });
+});
+
+describe('time limit on the deployed site', () => {
+  const clientWith = (fetchImpl) => () => new Anthropic({ apiKey: 'test-key', maxRetries: 0, fetch: fetchImpl });
+
+  it('answers 504 timeout as JSON when the model is too slow, instead of letting Vercel cut it off', async () => {
+    vi.useFakeTimers();
+    try {
+      const res = mockRes();
+      const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+      const done = createHandler(clientWith(hang))(req({ image: IMG }), res);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await done;
+      expect(res.code).toBe(504);
+      expect(res.body.error).toBe('timeout');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries once after a quick overloaded reply', async () => {
+    let calls = 0;
+    const flaky = async () => {
+      calls++;
+      if (calls === 1) return new Response(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), { status: 529, headers: { 'content-type': 'application/json' } });
+      return new Response(JSON.stringify(apiMessage(JSON.stringify(estimate))), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const res = mockRes();
+    await createHandler(clientWith(flaky))(req({ image: IMG }), res);
+    expect(calls).toBe(2);
+    expect(res.code).toBe(200);
   });
 });

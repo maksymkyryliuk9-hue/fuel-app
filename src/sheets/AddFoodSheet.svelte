@@ -28,6 +28,9 @@
     if (c === 'bad_key') return t('add.badKey');
     if (c === 'no_credit') return t('add.noCredit');
     if (c === 'access_code') return t('add.needCode');
+    if (c === 'timeout') return t('add.timeout');
+    if (c === 'busy' || c === 'model_error') return t('add.busy');
+    if (c === 'no_food') return t('add.noFood');
     if (c === 'limit' && e.data?.scope === 'catalogue') return t('add.limitSearch');
     if (c === 'limit') return t('add.limitScan', { n: e.data?.limit ?? '', time: resetTime(e.data?.resetAt) });
     return t('add.scanError');

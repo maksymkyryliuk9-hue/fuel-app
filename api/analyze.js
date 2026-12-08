@@ -7,6 +7,13 @@ import { cors, guard, method, recordUsage, refund, RULES } from './_shared.js';
 
 export const config = { maxDuration: 60 };
 
+// Vercel stops the function at 60 s and answers with an HTML error page the app cannot read.
+// The model call gets whatever is left of this budget, so a slow reply ends as a clear
+// "timeout" instead. Locally (scripts/serve.js) there is no limit, which is why slow scans
+// only failed on the deployed site.
+const BUDGET_MS = 52_000;
+const RETRY_MIN_MS = 20_000; // retry a failed call only if this much time is left
+
 const MAX_B64 = 4_000_000; // ~3 MB image; the app sends ~200–400 KB
 
 const Estimate = z.object({
@@ -103,7 +110,8 @@ const clip = (v, n) => String(v).replace(/[\r\n]+/g, ' ').trim().slice(0, n);
 let client;
 function getClient() {
   // Trim stray spaces or line breaks that often sneak in when a key is pasted into a dashboard.
-  client ||= new Anthropic({ apiKey: (process.env.ANTHROPIC_API_KEY || '').trim() });
+  // No automatic retries: the SDK's default (2 retries, 10 min timeout) can outlast the function.
+  client ||= new Anthropic({ apiKey: (process.env.ANTHROPIC_API_KEY || '').trim(), maxRetries: 0 });
   return client;
 }
 
@@ -122,14 +130,16 @@ export function createHandler(clientFactory = getClient) {
     }
     if (!(await guard(req, res, RULES.scan))) return;
 
+    const started = Date.now();
     try {
-      const started = Date.now();
-      const response = await clientFactory().beta.messages.create({
+      const params = {
         model: 'claude-opus-5-5',
         max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        output_config: { effort: 'medium', format: betaZodOutputFormat(Estimate) },
+        // Low effort keeps a scan well inside the time limit; the longer prompt (stores, food memory)
+        // made medium-effort replies run past it.
+        output_config: { effort: 'low', format: betaZodOutputFormat(Estimate) },
         system: SYSTEM.replace('{LANG}', lang).replace('{STORES}', storeContext(req.body?.store) + memoryContext(req.body?.memory)),
         messages: [
           {
@@ -140,7 +150,8 @@ export function createHandler(clientFactory = getClient) {
             ]
           }
         ]
-      });
+      };
+      const response = await createWithin(clientFactory(), params, started);
 
       // Token counts per scan feed the daily usage totals (see /api/usage), which set the subscription price.
       await recordUsage({ model: response.model, usage: response.usage, stop: response.stop_reason, ms: Date.now() - started, owner: req.owner });
@@ -175,11 +186,15 @@ export function createHandler(clientFactory = getClient) {
         notes: out.notes
       });
     } catch (e) {
+      // The photo never got analysed (timed out or failed), so the scan shouldn't count against today's limit.
+      await refund(req);
       // Log the API's own error type and message (never the key) so Vercel's logs show the cause.
+      if (e instanceof Anthropic.APIConnectionTimeoutError) {
+        console.error('anthropic timeout after', Date.now() - started, 'ms');
+        return res.status(504).json({ error: 'timeout' });
+      }
       if (e instanceof Anthropic.APIError) console.error('anthropic', e.status, e.error?.error?.type, e.error?.error?.message);
       const detail = String(e?.error?.error?.message || '').slice(0, 200);
-      // The photo never got analysed, so the scan shouldn't count against today's limit.
-      await refund(req);
       if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key', status: 401, detail });
       if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key', status: 403, detail });
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'busy' });
@@ -189,6 +204,20 @@ export function createHandler(clientFactory = getClient) {
       return res.status(500).json({ error: 'server_error' });
     }
   };
+}
+
+/** One model call inside the time budget, with one retry for a quick transient failure (overloaded, 5xx, dropped connection). */
+async function createWithin(client, params, started) {
+  for (let attempt = 0; ; attempt++) {
+    const left = BUDGET_MS - (Date.now() - started);
+    try {
+      return await client.beta.messages.create(params, { timeout: Math.max(1000, left), maxRetries: 0 });
+    } catch (e) {
+      const transient =
+        e instanceof Anthropic.InternalServerError || (e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError));
+      if (!transient || attempt > 0 || BUDGET_MS - (Date.now() - started) < RETRY_MIN_MS) throw e;
+    }
+  }
 }
 
 /** One line per item of the earlier estimate, so a clarification corrects it rather than starting blind. */
