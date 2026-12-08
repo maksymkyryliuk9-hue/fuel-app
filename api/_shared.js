@@ -1,18 +1,24 @@
-import { timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual, createHash } from 'node:crypto';
 
 /** The shared secret, under either accepted variable name. */
 export function accessCode() {
   return (process.env.APP_ACCESS_CODE || process.env.APP_ACCESS_KEY || '').trim();
 }
 
-/** Optional shared secret: when set, requests must send it in the x-access-code header. */
-export function checkAccess(req, res) {
+/** 'owner' when the request carries the configured access code, 'wrong' for a different code, 'none' otherwise. */
+export function accessStatus(req) {
   const expected = accessCode();
-  if (!expected) return true;
   const got = String(req.headers['x-access-code'] || '').trim();
+  if (!got) return 'none';
+  if (!expected) return 'none';
   const a = Buffer.from(got);
   const b = Buffer.from(expected);
-  if (a.length === b.length && timingSafeEqual(a, b)) return true;
+  return a.length === b.length && timingSafeEqual(a, b) ? 'owner' : 'wrong';
+}
+
+/** Strict check: when a code is configured, the request must carry it. Used by owner-only endpoints. */
+export function checkAccess(req, res) {
+  if (!accessCode() || accessStatus(req) === 'owner') return true;
   res.status(401).json({ error: 'access_code' });
   return false;
 }
@@ -22,4 +28,244 @@ export function method(req, res, allowed) {
   res.setHeader('Allow', allowed);
   res.status(405).json({ error: 'method_not_allowed' });
   return false;
+}
+
+/* ---------------- CORS (for the native app, served from capacitor://localhost) ---------------- */
+
+const NATIVE_ORIGINS = ['capacitor://localhost', 'https://localhost'];
+
+/**
+ * Adds CORS headers and answers preflight requests. Returns true when the request was a preflight
+ * and has been answered. `open` allows any origin; use it only for public, cacheable data.
+ */
+export function cors(req, res, { open = false } = {}) {
+  const origin = req.headers.origin;
+  const extra = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (open) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else {
+    res.setHeader('Vary', 'Origin');
+    if (origin && [...NATIVE_ORIGINS, ...extra].includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-access-code, x-device-id');
+  res.setHeader('Access-Control-Max-Age', '86400');
+  if (req.method !== 'OPTIONS') return false;
+  res.status(204);
+  res.end();
+  return true;
+}
+
+/* ---------------- Counters: Upstash Redis when configured, else per-instance memory ---------------- */
+
+function redisConfig() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return url && token ? { url, token } : null;
+}
+
+/** Which counter store is active: 'upstash' (shared across all instances) or 'memory' (this instance only). */
+export function limiterKind() {
+  return redisConfig() ? 'upstash' : 'memory';
+}
+
+async function redis(commands) {
+  const { url, token } = redisConfig();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const r = await fetch(url + '/pipeline', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(commands),
+      signal: ctrl.signal
+    });
+    if (!r.ok) throw new Error('upstash http ' + r.status);
+    const out = await r.json();
+    const failed = out.find((x) => x.error);
+    if (failed) throw new Error('upstash ' + failed.error);
+    return out.map((x) => x.result);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const mem = { counts: new Map(), hashes: new Map() };
+/** Test helper: forget all in-memory counters. */
+export function _resetMemory() {
+  mem.counts.clear();
+  mem.hashes.clear();
+}
+
+/** Increment several counters at once; each key expires after its ttl. Returns the new values. */
+async function incrAll(entries) {
+  if (redisConfig()) {
+    const cmds = entries.flatMap(({ key, ttl }) => [['INCR', key], ['EXPIRE', key, ttl, 'NX']]);
+    const out = await redis(cmds);
+    return entries.map((_, i) => Number(out[i * 2]));
+  }
+  const now = Date.now();
+  return entries.map(({ key, ttl }) => {
+    const cur = mem.counts.get(key);
+    const next = cur && cur.exp > now ? { n: cur.n + 1, exp: cur.exp } : { n: 1, exp: now + ttl * 1000 };
+    mem.counts.set(key, next);
+    return next.n;
+  });
+}
+
+/* ---------------- Rate limits ---------------- */
+
+const envInt = (name, dflt) => {
+  const n = Number.parseInt(process.env[name] || '', 10);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+};
+
+/** Limits per anonymous device, with a looser per-IP backstop (people share Wi-Fi). Read on every call so env changes apply. */
+export const RULES = {
+  scan: () => ({ scope: 'scan', window: 'day', device: envInt('SCAN_DAILY_LIMIT', 10), ip: envInt('SCAN_DAILY_IP_LIMIT', 40) }),
+  catalogue: () => ({ scope: 'catalogue', window: 'minute', device: envInt('CATALOGUE_MINUTE_LIMIT', 60), ip: envInt('CATALOGUE_MINUTE_IP_LIMIT', 300) })
+};
+
+function windowOf(kind, now = Date.now()) {
+  if (kind === 'minute') {
+    const start = Math.floor(now / 60000) * 60000;
+    return { id: String(start / 60000), resetAt: start + 60000, ttl: 120 };
+  }
+  const d = new Date(now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  return { id: new Date(start).toISOString().slice(0, 10), resetAt: start + 86400000, ttl: 2 * 86400 };
+}
+
+const DEVICE_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+export function deviceId(req) {
+  const id = String(req.headers['x-device-id'] || '').trim();
+  return DEVICE_RE.test(id) ? id : '';
+}
+
+export function clientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || String(req.headers['x-real-ip'] || '') || req.socket?.remoteAddress || 'unknown';
+}
+
+/** Short one-way tag for logs and keys, so raw IPs never sit in Redis or logs. */
+export const tag = (s) => createHash('sha256').update(String(s)).digest('base64url').slice(0, 16);
+
+/**
+ * Gate for public endpoints. The owner's access code skips all limits. Without it, the request
+ * needs an anonymous device ID and stays within the rule's limits.
+ *
+ * While an access code is set but no shared limiter (Upstash) is configured, the server stays
+ * locked to the code, as before. Public access only opens once limits apply across all instances.
+ * Returns true when the request may proceed; otherwise the response has been sent.
+ */
+export async function guard(req, res, rule) {
+  const access = accessStatus(req);
+  if (access === 'owner') {
+    req.owner = true;
+    return true;
+  }
+  if (access === 'wrong' || (accessCode() && limiterKind() === 'memory')) {
+    res.status(401).json({ error: 'access_code' });
+    return false;
+  }
+  const device = deviceId(req);
+  if (!device) {
+    res.status(400).json({ error: 'device_id' });
+    return false;
+  }
+  req.deviceId = device;
+
+  const r = rule();
+  const w = windowOf(r.window);
+  const keys = [
+    { key: `rl:${r.scope}:d:${device}:${w.id}`, ttl: w.ttl },
+    { key: `rl:${r.scope}:ip:${tag(clientIp(req))}:${w.id}`, ttl: w.ttl }
+  ];
+  let counts;
+  try {
+    counts = await incrAll(keys);
+  } catch (e) {
+    // A limiter outage must not take the app down; the Anthropic Console spend limit is the backstop.
+    console.error('rate limiter unavailable', String(e?.message || e));
+    return true;
+  }
+  const [byDevice, byIp] = counts;
+  res.setHeader('X-RateLimit-Limit', String(r.device));
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, r.device - byDevice)));
+  if (byDevice > r.device || byIp > r.ip) {
+    const resetAt = new Date(w.resetAt).toISOString();
+    res.setHeader('Retry-After', String(Math.max(1, Math.ceil((w.resetAt - Date.now()) / 1000))));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(429).json({ error: 'limit', scope: r.scope, limit: r.device, resetAt });
+    return false;
+  }
+  req.limitKeys = keys.map((k) => k.key);
+  return true;
+}
+
+/** Gives back the request's count when the failure was on our side (key, credit, model outage). Never throws. */
+export async function refund(req) {
+  const keys = req.limitKeys;
+  if (!keys?.length) return;
+  req.limitKeys = null;
+  try {
+    if (redisConfig()) {
+      await redis(keys.map((k) => ['DECR', k]));
+    } else {
+      for (const k of keys) {
+        const cur = mem.counts.get(k);
+        if (cur && cur.n > 0) cur.n--;
+      }
+    }
+  } catch (e) {
+    console.error('refund failed', String(e?.message || e));
+  }
+}
+
+/* ---------------- Usage totals (what a scan costs) ---------------- */
+
+const USAGE_TTL = 400 * 86400;
+const day = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
+
+/** Adds one model call's token counts to today's totals and writes one log line. Never throws. */
+export async function recordUsage({ model, usage = {}, stop, ms, owner }) {
+  const u = {
+    in: usage.input_tokens || 0,
+    out: usage.output_tokens || 0,
+    cacheRead: usage.cache_read_input_tokens || 0,
+    cacheWrite: usage.cache_creation_input_tokens || 0
+  };
+  console.log(JSON.stringify({ evt: 'scan_usage', model, ...u, stop, ms, owner: !!owner }));
+  const m = String(model || 'unknown').replace(/[^\w.-]/g, '');
+  const fields = [['scans', 1], [`${m}:calls`, 1], [`${m}:in`, u.in], [`${m}:out`, u.out], [`${m}:cacheRead`, u.cacheRead], [`${m}:cacheWrite`, u.cacheWrite]];
+  const key = `usage:${day()}`;
+  try {
+    if (redisConfig()) {
+      await redis([...fields.map(([f, n]) => ['HINCRBY', key, f, n]), ['EXPIRE', key, USAGE_TTL]]);
+    } else {
+      const h = mem.hashes.get(key) || {};
+      for (const [f, n] of fields) h[f] = (h[f] || 0) + n;
+      mem.hashes.set(key, h);
+    }
+  } catch (e) {
+    console.error('usage not recorded', String(e?.message || e));
+  }
+}
+
+/** Daily usage totals for the last `days` days, newest first. */
+export async function readUsage(days) {
+  const dates = Array.from({ length: days }, (_, i) => day(Date.now() - i * 86400000));
+  let rows;
+  if (redisConfig()) {
+    const out = await redis(dates.map((d) => ['HGETALL', `usage:${d}`]));
+    rows = out.map((flat) => {
+      const h = {};
+      for (let i = 0; i + 1 < (flat || []).length; i += 2) h[flat[i]] = Number(flat[i + 1]);
+      return h;
+    });
+  } else {
+    rows = dates.map((d) => ({ ...(mem.hashes.get(`usage:${d}`) || {}) }));
+  }
+  return dates.map((date, i) => ({ date, ...rows[i] }));
 }

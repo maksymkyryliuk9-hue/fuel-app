@@ -94,7 +94,7 @@
       </div>
       <h1 class="page-title">{t('tab.fuel')}</h1>
     </div>
-    <button class="fab" aria-label={t('fuel.logFood')} onclick={() => openSheet('add', { tab: 'scan' })}><Icon name="plus" size={22} stroke={2.6} /></button>
+    <button class="fab" aria-label={t('fuel.logFood')} onclick={() => openSheet('add')}><Icon name="plus" size={22} stroke={2.6} /></button>
   </header>
 
   <p class="headline rise" style="--i:1"><span class="hl">{lead}</span> {rest}</p>
@@ -151,7 +151,7 @@
         <button class="card-foot" onclick={() => openSheet('week', { macro: m.k })}><span>{t('common.week')}</span><Icon name="arrow" size={16} stroke={2.4} /></button>
       </section>
     {/each}
-    <button class="dashed addcard rise" style="--i:7" onclick={() => openSheet('add', { tab: 'catalogue' })}>
+    <button class="dashed addcard rise" style="--i:7" onclick={() => openSheet('add')}>
       <span class="plus-ring"><Icon name="plus" size={18} stroke={2.6} /></span>
       <span class="label add-t">{t('fuel.addFood')}</span>
       <span class="add-s">{t('fuel.addFoodSub')}</span>
@@ -181,9 +181,14 @@
             <button class="card-foot small-foot" onclick={() => openSheet('edit', { date: ui.date, itemId: it.id })}><span>{t('fuel.editPortion')}</span><Icon name="edit" size={15} /></button>
           </article>
         {/each}
-        <button class="dashed coladd" aria-label={t('fuel.addTo', { meal: t('meal.' + col.m) })} onclick={() => openSheet('add', { tab: 'catalogue', meal: col.m })}>
-          <Icon name="plus" size={14} stroke={2.6} />{t('common.add')}
-        </button>
+        <div class="colacts">
+          <button class="dashed coladd" aria-label={t('fuel.addTo', { meal: t('meal.' + col.m) })} onclick={() => openSheet('add', { meal: col.m })}>
+            <Icon name="plus" size={14} stroke={2.6} />{t('common.add')}
+          </button>
+          {#if col.list.length}
+            <button class="dashed colsave" aria-label={t('fuel.saveMeal', { meal: t('meal.' + col.m) })} onclick={() => openSheet('saveMeal', { date: ui.date, meal: col.m })}><Icon name="bookmark" size={15} stroke={2.2} /></button>
+          {/if}
+        </div>
       </section>
     {/each}
   </div>
@@ -229,6 +234,8 @@
   .fname { font-size: 1em; font-weight: 600; text-transform: uppercase; line-height: 1.15; overflow-wrap: anywhere; }
   .fmac { font-size: 0.6875em; font-weight: 600; color: var(--muted); }
   .small-foot { min-height: 44px; padding: 0 12px; font-size: 0.75em; border-radius: 0; }
-  .coladd { min-height: 44px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: var(--label); font-size: 0.8125em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+  .colacts { display: flex; gap: 6px; }
+  .colsave { width: 44px; min-height: 44px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .coladd { flex: 1; min-height: 44px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-family: var(--label); font-size: 0.8125em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
   .footer { margin: 0 4px; font-size: 0.875em; line-height: 1.45; color: var(--muted); }
 </style>

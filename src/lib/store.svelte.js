@@ -1,10 +1,12 @@
 // App state, persisted on the device. The storage adapter is swappable so a sync backend
 // (e.g. Supabase) can replace or mirror `localAdapter` later without touching the UI.
 import { DEFAULT_PROFILE, maintenance, targets } from './calc.js';
-import { iso } from './dates.js';
+import { iso, nowHM } from './dates.js';
+import { templateOf } from './meals.js';
 
 const KEY = 'fuel.v1';
 export const VERSION = '1.0.0';
+const MAX_SAVED = 50;
 
 export const localAdapter = {
   load() {
@@ -52,6 +54,7 @@ function fresh() {
     changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
     recent: [],
     memoryHidden: { products: [], notes: [] },
+    saved: [],
     setupDone: false
   };
 }
@@ -72,6 +75,7 @@ export function normalise(data) {
       products: Array.isArray(data.memoryHidden?.products) ? data.memoryHidden.products : [],
       notes: Array.isArray(data.memoryHidden?.notes) ? data.memoryHidden.notes : []
     },
+    saved: Array.isArray(data.saved) ? data.saved.filter((m) => m && typeof m.name === 'string' && Array.isArray(m.items)).slice(0, MAX_SAVED) : [],
     setupDone: !!data.setupDone
   };
 }
@@ -112,7 +116,7 @@ export function addItem(date, item) {
   const it = { id: uid(), ...item };
   if (!db.days[date]) db.days[date] = [];
   db.days[date].push(it);
-  if (it.source === 'catalogue' && it.product) {
+  if (it.product?.code) {
     db.recent = [it.product, ...db.recent.filter((p) => p.code !== it.product.code)].slice(0, 12);
   }
   return it.id;
@@ -138,6 +142,31 @@ export function removeItem(date, id) {
 export function forgetMemory(kind, key) {
   const list = db.memoryHidden[kind];
   if (list && !list.includes(key)) list.push(key);
+}
+
+/** Log several foods into one meal at once (a saved meal, or a repeat of yesterday's). */
+export function logItems(date, meal, items) {
+  const time = date === iso() ? nowHM() : '12:00';
+  for (const x of items) addItem(date, { ...templateOf(x), meal, time });
+  return items.length;
+}
+
+/* ---------- saved meals ---------- */
+
+export function saveMeal(name, items) {
+  const meal = { id: uid(), name: name.trim().slice(0, 60), items: items.map(templateOf), created: iso() };
+  db.saved = [meal, ...db.saved].slice(0, MAX_SAVED);
+  return meal.id;
+}
+
+export function deleteSaved(id) {
+  db.saved = db.saved.filter((m) => m.id !== id);
+}
+
+/** Move a saved meal to the top when it is used, so the hub shows the ones in rotation. */
+export function touchSaved(id) {
+  const i = db.saved.findIndex((m) => m.id === id);
+  if (i > 0) db.saved = [db.saved[i], ...db.saved.slice(0, i), ...db.saved.slice(i + 1)];
 }
 
 /* ---------- profile, weights, plan changes ---------- */
