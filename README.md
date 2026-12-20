@@ -30,8 +30,10 @@ Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `Barco
 
 Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. The owner's access code skips all limits.
 
-- **With Upstash Redis connected**, limits are shared across all server instances and the app is open to anyone, within the limits.
-- **Without it**, limits only apply per instance, so if `APP_ACCESS_CODE` is set the server stays locked to the code as before. Check `/api/health` → `publicAccess`.
+No access code or API key is needed in the app: it uses the server's `ANTHROPIC_API_KEY` from Vercel, and anyone with the app can scan, within the limits.
+
+- **With Upstash Redis connected**, limits are shared across all server instances.
+- **Without it**, limits only apply per server instance, so they are looser in practice. Keep a spend limit in the Anthropic Console as the backstop.
 - Set a monthly spend limit in the Anthropic Console as the last line of defence.
 
 ### Environment variables (Vercel → Project → Settings → Environment Variables)
@@ -39,9 +41,9 @@ Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/
 | Name | Required | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, scanning shows "not set up yet". |
-| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | recommended | Owner passphrase. Enter the same code in the app under Settings → Data to skip all limits and read `/api/usage`. Until Upstash is connected, it also locks the server to people who know it. |
+| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | optional | Optional owner passphrase. Enter the same code in the app under Settings → Data to skip all limits and read `/api/usage`. Nobody else needs it. |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | for public use | Added automatically when you connect Upstash Redis from the Vercel Marketplace. Holds the rate-limit counters and usage totals. |
-| `SCAN_DAILY_LIMIT` / `SCAN_DAILY_IP_LIMIT` | no | Free photo scans per device per day (default 10) and per IP (default 40). Resets at midnight UTC. |
+| `SCAN_DAILY_LIMIT` / `SCAN_DAILY_IP_LIMIT` / `SCAN_DAILY_GLOBAL_LIMIT` | no | Free photo scans per device per day (default 10), per IP (default 40) and for the whole server (default 500, so rotating device IDs can't run up your bill). Resets at midnight UTC. The owner's access code skips all of them. |
 | `CATALOGUE_MINUTE_LIMIT` / `CATALOGUE_MINUTE_IP_LIMIT` | no | Catalogue searches per minute per device (default 60) and per IP (default 300). |
 | `CORS_ORIGINS` | no | Extra comma-separated origins allowed to call `/api/analyze`. The native app's `capacitor://localhost` and `https://localhost` are always allowed. |
 

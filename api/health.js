@@ -12,8 +12,8 @@ export default function handler(req, res) {
     accessCodeSet: accessCode().length > 0,
     // 'upstash' shares limits across all instances; 'memory' limits each instance on its own.
     rateLimiter: limiterKind(),
-    // Anyone can scan (within the daily limit) unless a code is set without a shared limiter.
-    publicAccess: !accessCode() || limiterKind() === 'upstash',
+    // Anyone can scan, within the daily limit; the access code is optional and only skips limits.
+    publicAccess: true,
     environment: process.env.VERCEL_ENV || 'local'
   });
 }

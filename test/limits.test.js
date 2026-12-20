@@ -15,7 +15,7 @@ function mockRes() {
   return r;
 }
 
-const ENV = ['APP_ACCESS_CODE', 'APP_ACCESS_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'SCAN_DAILY_LIMIT', 'SCAN_DAILY_IP_LIMIT', 'CATALOGUE_MINUTE_LIMIT', 'CORS_ORIGINS'];
+const ENV = ['APP_ACCESS_CODE', 'APP_ACCESS_KEY', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'SCAN_DAILY_LIMIT', 'SCAN_DAILY_IP_LIMIT', 'SCAN_DAILY_GLOBAL_LIMIT', 'CATALOGUE_MINUTE_LIMIT', 'CORS_ORIGINS'];
 beforeEach(() => {
   _resetMemory();
   for (const k of ENV) delete process.env[k];
@@ -85,6 +85,23 @@ describe('device ID and daily scan limit', () => {
     expect(b.code).toBe(429);
   });
 
+  it('caps total scans even when device IDs and IPs keep changing', async () => {
+    process.env.SCAN_DAILY_GLOBAL_LIMIT = '2';
+    const h = createHandler(client);
+    const codes = [];
+    for (let i = 0; i < 3; i++) {
+      const res = mockRes();
+      await h(scan({ 'x-device-id': `device-${String(i).repeat(16)}`, 'x-forwarded-for': `203.0.113.${i + 1}` }), res);
+      codes.push(res.code);
+    }
+    expect(codes).toEqual([200, 200, 429]);
+    // The owner's code still skips it.
+    process.env.APP_ACCESS_CODE = 'owner-secret-code';
+    const own = mockRes();
+    await h(scan({ 'x-access-code': 'owner-secret-code' }), own);
+    expect(own.code).toBe(200);
+  });
+
   it('does not count a bad photo against the limit', async () => {
     process.env.SCAN_DAILY_LIMIT = '1';
     const h = createHandler(client);
@@ -98,7 +115,7 @@ describe('device ID and daily scan limit', () => {
 });
 
 describe('access code as owner bypass', () => {
-  it('lets the owner past the limit and rejects a wrong code', async () => {
+  it('lets the owner past the limit and treats a wrong code like no code', async () => {
     process.env.APP_ACCESS_CODE = 'sesame';
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 't';
@@ -115,18 +132,21 @@ describe('access code as owner bypass', () => {
     expect(owner.code).toBe(200);
     const wrong = mockRes();
     await h(scan({ 'x-access-code': 'nope' }), wrong);
-    expect(wrong.code).toBe(401);
+    expect(wrong.code).toBe(200);
+    // Past the device limit, a wrong code doesn't help: it's limited like anyone else.
+    const again = mockRes();
+    await h(scan({ 'x-access-code': 'nope' }), again);
+    expect(again.code).toBe(429);
   });
 
-  it('stays locked to the code while no shared limiter is configured', async () => {
+  it('is open to anyone, within limits, even without a shared limiter', async () => {
     process.env.APP_ACCESS_CODE = 'sesame';
     const res = mockRes();
     await createHandler(client)(scan(), res);
-    expect(res.code).toBe(401);
-    expect(res.body.error).toBe('access_code');
+    expect(res.code).toBe(200);
     const hres = mockRes();
     health({ headers: {} }, hres);
-    expect(hres.body).toMatchObject({ rateLimiter: 'memory', publicAccess: false });
+    expect(hres.body).toMatchObject({ rateLimiter: 'memory', publicAccess: true });
   });
 
   it('opens to the public, within limits, once Upstash is configured', async () => {
@@ -282,7 +302,7 @@ describe('usage totals', () => {
 
 describe('rule config', () => {
   it('reads limits from the environment with sane defaults', () => {
-    expect(RULES.scan()).toMatchObject({ device: 10, ip: 40, window: 'day' });
+    expect(RULES.scan()).toMatchObject({ device: 10, ip: 40, global: 500, window: 'day' });
     process.env.SCAN_DAILY_LIMIT = '3';
     expect(RULES.scan().device).toBe(3);
     process.env.SCAN_DAILY_LIMIT = 'abc';
