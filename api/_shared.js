@@ -120,9 +120,13 @@ const envInt = (name, dflt) => {
   return Number.isFinite(n) && n > 0 ? n : dflt;
 };
 
-/** Limits per anonymous device, with a looser per-IP backstop (people share Wi-Fi). Read on every call so env changes apply. */
+/**
+ * Limits per anonymous device, with a looser per-IP backstop (people share Wi-Fi). Scans also have a
+ * total for the whole server that does not depend on anything the client sends, so rotating device IDs
+ * cannot run up the Anthropic bill. Read on every call so env changes apply.
+ */
 export const RULES = {
-  scan: () => ({ scope: 'scan', window: 'day', device: envInt('SCAN_DAILY_LIMIT', 10), ip: envInt('SCAN_DAILY_IP_LIMIT', 40) }),
+  scan: () => ({ scope: 'scan', window: 'day', device: envInt('SCAN_DAILY_LIMIT', 10), ip: envInt('SCAN_DAILY_IP_LIMIT', 40), global: envInt('SCAN_DAILY_GLOBAL_LIMIT', 500) }),
   catalogue: () => ({ scope: 'catalogue', window: 'minute', device: envInt('CATALOGUE_MINUTE_LIMIT', 60), ip: envInt('CATALOGUE_MINUTE_IP_LIMIT', 300) })
 };
 
@@ -176,6 +180,7 @@ export async function guard(req, res, rule) {
     { key: `rl:${r.scope}:d:${device}:${w.id}`, ttl: w.ttl },
     { key: `rl:${r.scope}:ip:${tag(clientIp(req))}:${w.id}`, ttl: w.ttl }
   ];
+  if (r.global) keys.push({ key: `rl:${r.scope}:all:${w.id}`, ttl: w.ttl });
   let counts;
   try {
     counts = await incrAll(keys);
@@ -184,10 +189,10 @@ export async function guard(req, res, rule) {
     console.error('rate limiter unavailable', String(e?.message || e));
     return true;
   }
-  const [byDevice, byIp] = counts;
+  const [byDevice, byIp, byAll = 0] = counts;
   res.setHeader('X-RateLimit-Limit', String(r.device));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, r.device - byDevice)));
-  if (byDevice > r.device || byIp > r.ip) {
+  if (byDevice > r.device || byIp > r.ip || (r.global && byAll > r.global)) {
     const resetAt = new Date(w.resetAt).toISOString();
     res.setHeader('Retry-After', String(Math.max(1, Math.ceil((w.resetAt - Date.now()) / 1000))));
     res.setHeader('Cache-Control', 'no-store');
