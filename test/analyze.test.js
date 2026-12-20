@@ -80,11 +80,11 @@ describe('analyze function', () => {
     expect(res.code).toBe(405);
   });
 
-  it('enforces the access code when one is configured', async () => {
+  it('needs no access code, even when one is configured', async () => {
     process.env.APP_ACCESS_CODE = 'sesame';
     const res = mockRes();
     await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))(req({ image: IMG }), res);
-    expect(res.code).toBe(401);
+    expect(res.code).toBe(200);
     const ok = mockRes();
     await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))({ ...req({ image: IMG }), headers: { 'x-access-code': 'sesame' } }, ok);
     expect(ok.code).toBe(200);
@@ -93,15 +93,17 @@ describe('analyze function', () => {
 });
 
 describe('access code variable names', () => {
-  it('accepts APP_ACCESS_KEY as well as APP_ACCESS_CODE', async () => {
+  it('accepts APP_ACCESS_KEY as well as APP_ACCESS_CODE for the owner bypass', async () => {
     process.env.APP_ACCESS_KEY = 'open-sesame';
-    const denied = mockRes();
-    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))(req({ image: IMG }), denied);
-    expect(denied.code).toBe(401);
-    const ok = mockRes();
-    await createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}))({ ...req({ image: IMG }), headers: { 'x-access-code': ' open-sesame ' } }, ok);
-    expect(ok.code).toBe(200);
+    process.env.SCAN_DAILY_LIMIT = '1';
+    const h = createHandler(clientReturning(apiMessage(JSON.stringify(estimate)), {}));
+    for (let i = 0; i < 3; i++) {
+      const ok = mockRes();
+      await h({ ...req({ image: IMG }), headers: { 'x-access-code': ' open-sesame ' } }, ok);
+      expect(ok.code).toBe(200);
+    }
     delete process.env.APP_ACCESS_KEY;
+    delete process.env.SCAN_DAILY_LIMIT;
   });
 });
 

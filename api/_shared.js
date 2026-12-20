@@ -152,22 +152,16 @@ export function clientIp(req) {
 export const tag = (s) => createHash('sha256').update(String(s)).digest('base64url').slice(0, 16);
 
 /**
- * Gate for public endpoints. The owner's access code skips all limits. Without it, the request
- * needs an anonymous device ID and stays within the rule's limits.
- *
- * While an access code is set but no shared limiter (Upstash) is configured, the server stays
- * locked to the code, as before. Public access only opens once limits apply across all instances.
+ * Gate for public endpoints. No access code is needed: anyone with the app can use it, on the
+ * server's own Anthropic key. The owner's access code, when sent, skips all limits; a missing or
+ * wrong code just means the request is treated like everyone else's.
+ * The request needs an anonymous device ID and stays within the rule's limits.
  * Returns true when the request may proceed; otherwise the response has been sent.
  */
 export async function guard(req, res, rule) {
-  const access = accessStatus(req);
-  if (access === 'owner') {
+  if (accessStatus(req) === 'owner') {
     req.owner = true;
     return true;
-  }
-  if (access === 'wrong' || (accessCode() && limiterKind() === 'memory')) {
-    res.status(401).json({ error: 'access_code' });
-    return false;
   }
   const device = deviceId(req);
   if (!device) {

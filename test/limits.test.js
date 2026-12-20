@@ -98,7 +98,7 @@ describe('device ID and daily scan limit', () => {
 });
 
 describe('access code as owner bypass', () => {
-  it('lets the owner past the limit and rejects a wrong code', async () => {
+  it('lets the owner past the limit and treats a wrong code like no code', async () => {
     process.env.APP_ACCESS_CODE = 'sesame';
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 't';
@@ -115,18 +115,21 @@ describe('access code as owner bypass', () => {
     expect(owner.code).toBe(200);
     const wrong = mockRes();
     await h(scan({ 'x-access-code': 'nope' }), wrong);
-    expect(wrong.code).toBe(401);
+    expect(wrong.code).toBe(200);
+    // Past the device limit, a wrong code doesn't help: it's limited like anyone else.
+    const again = mockRes();
+    await h(scan({ 'x-access-code': 'nope' }), again);
+    expect(again.code).toBe(429);
   });
 
-  it('stays locked to the code while no shared limiter is configured', async () => {
+  it('is open to anyone, within limits, even without a shared limiter', async () => {
     process.env.APP_ACCESS_CODE = 'sesame';
     const res = mockRes();
     await createHandler(client)(scan(), res);
-    expect(res.code).toBe(401);
-    expect(res.body.error).toBe('access_code');
+    expect(res.code).toBe(200);
     const hres = mockRes();
     health({ headers: {} }, hres);
-    expect(hres.body).toMatchObject({ rateLimiter: 'memory', publicAccess: false });
+    expect(hres.body).toMatchObject({ rateLimiter: 'memory', publicAccess: true });
   });
 
   it('opens to the public, within limits, once Upstash is configured', async () => {
