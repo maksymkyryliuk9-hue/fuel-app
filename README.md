@@ -47,7 +47,7 @@ No access code or API key is needed in the app: it uses the server's `ANTHROPIC_
 | `CATALOGUE_MINUTE_LIMIT` / `CATALOGUE_MINUTE_IP_LIMIT` | no | Catalogue searches per minute per device (default 60) and per IP (default 300). |
 | `CORS_ORIGINS` | no | Extra comma-separated origins allowed to call `/api/analyze`. The native app's `capacitor://localhost` and `https://localhost` are always allowed. |
 
-For the iPhone app, set `VITE_API_BASE` to the deployed URL at build time (see below); the web app leaves it empty and calls its own origin.
+The iPhone app's build sets `VITE_API_BASE` to the deployed URL (see below); the web app leaves it empty and calls its own origin.
 
 ## Install on a phone
 
@@ -58,8 +58,10 @@ Open the deployed URL in Safari → Share → **Add to Home Screen** (Android: C
 `ios/` is a [Capacitor](https://capacitorjs.com) project that wraps this web app. After any change to the web code or plugins:
 
 ```bash
-VITE_API_BASE=https://your-app.vercel.app npm run ios:sync   # needs Node 24+, works without a Mac
+npm run ios:sync   # needs Node 24+, works without a Mac
 ```
+
+The app talks to https://fuel-application.vercel.app unless `VITE_API_BASE` names another server.
 
 Building and signing the app needs macOS with Xcode 27+ (open `ios/App/App.xcodeproj`), and `npm ci` plus the command above must run first, because Xcode compiles the plugins from `node_modules`.
 
