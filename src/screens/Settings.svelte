@@ -7,6 +7,7 @@
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
   import { iso } from '../lib/dates.js';
+  import { isNative, shareText } from '../lib/native.js';
 
   let { active } = $props();
   const s = $derived(db.settings);
@@ -22,6 +23,10 @@
   async function doExport() {
     const text = exportBackup();
     const name = `fuel-backup-${iso()}.json`;
+    if (isNative()) {
+      await shareText(name, text).catch(() => toast(t('settings.exportFail')));
+      return;
+    }
     const file = new File([text], name, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) {
       try {
@@ -138,11 +143,13 @@
         <button class="btn small" onclick={() => fileInput.click()}><Icon name="upload" size={16} />{t('settings.import')}</button>
       </div>
       <input bind:this={fileInput} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onchange={doImport} />
-      <label class="field">
-        <span class="label h">{t('settings.accessCode')}</span>
-        <input type="password" autocomplete="off" bind:value={db.settings.accessCode} />
-        <span class="note">{t('settings.accessCodeHelp')}</span>
-      </label>
+      {#if !isNative()}
+        <label class="field">
+          <span class="label h">{t('settings.accessCode')}</span>
+          <input type="password" autocomplete="off" bind:value={db.settings.accessCode} />
+          <span class="note">{t('settings.accessCodeHelp')}</span>
+        </label>
+      {/if}
       <button class="btn small danger" onclick={doErase}>{t('settings.reset')}</button>
     </div>
   </section>

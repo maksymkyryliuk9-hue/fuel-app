@@ -62,10 +62,10 @@ export function osReducedMotion() {
 }
 
 let toastTimer;
-export function toast(msg) {
+export function toast(msg, ms = 2600) {
   ui.toast = msg;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (ui.toast = ''), 2600);
+  toastTimer = setTimeout(() => (ui.toast = ''), ms);
 }
 
 let opener = null;
