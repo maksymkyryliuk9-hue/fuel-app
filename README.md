@@ -15,11 +15,18 @@ Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor
 
 ## Data and privacy
 
-Everything you log stays in the browser's storage on your phone; nothing is sent to a server except a meal photo when you scan one (to `/api/analyze`) and catalogue searches or barcode lookups (to `/api/catalogue`), each with an anonymous install ID used only for rate limits. Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
+Your log is stored only in the browser's storage on your phone. The app sends data out in two cases:
+
+- **Photo scans** (to `/api/analyze`, then Anthropic): the resized photo, the app language, the chosen store and the food memory, which is up to 30 usual products and 15 recent corrections built from the log (`src/lib/memory.js`). Clarify also sends the note and the earlier estimate.
+- **Catalogue searches and barcode lookups** (to `/api/catalogue`, then Open Food Facts): the search words and store, or the barcode number.
+
+Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
+
+Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
 
 ## Server functions (Vercel)
 
-- `api/analyze.js`: sends the resized photo to Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) and returns items, grams, kcal and macros.
+- `api/analyze.js`: sends the resized photo, with the store and food memory, to Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) and returns items, grams, kcal and macros.
 - `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g. With `?barcode=<EAN/UPC>` it returns one product by its barcode (404 when Open Food Facts doesn't have it).
 
 Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `BarcodeDetector` where it exists, otherwise a self-hosted WebAssembly ZXing decoder (~1 MB, loaded only when the barcode view opens). If the camera is unavailable you can snap a photo of the barcode or type its digits.
