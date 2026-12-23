@@ -57,7 +57,7 @@
 <section class="block" aria-label={t('add.saved')}>
   <div class="between head">
     <h3 class="tiny">{t('add.saved')}</h3>
-    {#if db.saved.length > saved.length}<button class="link" onclick={() => go('search')}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
+    {#if db.saved.length > saved.length}<button class="link" onclick={() => go('search', { allSaved: true })}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
   </div>
   {#if saved.length}
     <SavedList list={saved} onlog={logSaved} />

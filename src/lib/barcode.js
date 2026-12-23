@@ -59,9 +59,14 @@ export function cameraAvailable() {
  * Show the back camera in `video` and call `onCode(code)` once for the first valid barcode.
  * Resolves to a stop() function; the camera also stops by itself after a code is found.
  * Rejects with the browser's error (name 'NotAllowedError' when camera access is refused).
+ * Aborting `signal` stops it at any point, also while the camera is still starting (rejects with 'AbortError').
  */
-export async function startScan(video, onCode) {
+export async function startScan(video, onCode, signal) {
+  const checkAbort = () => {
+    if (signal?.aborted) throw new DOMException('Scan stopped', 'AbortError');
+  };
   const d = await detector();
+  checkAbort();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }
@@ -75,6 +80,9 @@ export async function startScan(video, onCode) {
     stream.getTracks().forEach((t) => t.stop());
     if (video.srcObject === stream) video.srcObject = null;
   };
+  if (signal?.aborted) stop();
+  checkAbort();
+  signal?.addEventListener('abort', stop, { once: true });
   video.muted = true;
   video.setAttribute('playsinline', '');
   video.srcObject = stream;
@@ -100,11 +108,19 @@ export async function startScan(video, onCode) {
   return stop;
 }
 
-/** Read a barcode from a still photo. Resolves to the code, or '' if none was found. */
+/**
+ * Read a barcode from a still photo. Resolves to the code, or '' if none was found.
+ * Rejects with code 'bad_image' when the file itself can't be opened as a picture.
+ */
 export async function decodeImage(file) {
-  const d = await detector();
-  const bitmap = await createImageBitmap(file);
+  let bitmap;
   try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw Object.assign(new Error('bad_image'), { code: 'bad_image' });
+  }
+  try {
+    const d = await detector();
     return pick(await d.detect(bitmap));
   } finally {
     bitmap.close?.();
