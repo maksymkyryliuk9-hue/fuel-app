@@ -69,10 +69,10 @@ export function limiterKind() {
   return redisConfig() ? 'upstash' : 'memory';
 }
 
-async function redis(commands) {
+async function redis(commands, ms = 3000) {
   const { url, token } = redisConfig();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 3000);
+  const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     const r = await fetch(url + '/pipeline', {
       method: 'POST',
@@ -144,6 +144,32 @@ function incrMemory(entries) {
     mem.counts.set(key, next);
     return next.n;
   });
+}
+
+/* ---------------- Saved lookups (only with Redis; a cache must never make a request fail) ---------------- */
+
+const CACHE_MS = 1000;
+
+/** The saved values for `keys`, in order; undefined where nothing is saved or Redis can't say. */
+export async function readCache(keys) {
+  if (!keys.length || !redisConfig()) return keys.map(() => undefined);
+  try {
+    const [values] = await redis([['MGET', ...keys]], CACHE_MS);
+    return keys.map((_, i) => (values[i] == null ? undefined : JSON.parse(values[i])));
+  } catch (e) {
+    console.error('cache read failed', String(e?.message || e));
+    return keys.map(() => undefined);
+  }
+}
+
+/** Saves [key, value] pairs for `ttl` seconds. */
+export async function writeCache(entries, ttl) {
+  if (!entries.length || !redisConfig()) return;
+  try {
+    await redis(entries.map(([key, value]) => ['SET', key, JSON.stringify(value), 'EX', ttl]), CACHE_MS);
+  } catch (e) {
+    console.error('cache write failed', String(e?.message || e));
+  }
 }
 
 /* ---------------- Rate limits ---------------- */

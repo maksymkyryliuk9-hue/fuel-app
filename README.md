@@ -20,7 +20,7 @@ Your log is stored only in the browser's storage on your phone. In the iPhone ap
 - **Photo scans** (to `/api/analyze`, then Anthropic): the resized photo, the app language, the chosen store and the food memory, which is up to 30 usual products and 15 recent corrections built from the log (`src/lib/memory.js`). Clarify also sends the note and the earlier estimate.
 - **Catalogue searches and barcode lookups** (to `/api/catalogue`, then Open Food Facts): the search words and store, or the barcode number.
 
-Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. With Upstash Redis connected, the rate-limit counters (keyed by install ID and by a hash of the IP address) are stored there for up to two days, and the daily usage totals, which hold no IDs, for 400 days. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
+Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. With Upstash Redis connected, the rate-limit counters (keyed by install ID and by a hash of the IP address) are stored there for up to two days, and the daily usage totals, which hold no IDs, for 400 days. Product labels read from Open Food Facts are saved there for 30 days, by barcode only, with nothing about who looked them up. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
 
 Use **Settings → Data → Export backup** before changing phones. Import shows what is in the file next to what is on the phone before it replaces anything, and can be undone right after.
 
@@ -31,7 +31,7 @@ Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backen
 ## Server functions (Vercel)
 
 - `api/analyze.js`: sends the resized photo, with the store and food memory, to Claude (`claude-opus-5-5`, structured JSON output, server-side refusal fallback) and returns items, grams, kcal and macros.
-- `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g. With `?barcode=<EAN/UPC>` it returns one product by its barcode (404 when Open Food Facts doesn't have it).
+- `api/catalogue.js`: searches [Open Food Facts](https://world.openfoodfacts.org) for products sold at Lidl, Tesco, Dunnes, Aldi or SuperValu in Ireland (widening to the same store abroad when Irish listings are thin), then reads label nutrition per 100 g, all products in one request. With Upstash connected, products are saved and read again after a week, which keeps the app under Open Food Facts' per-minute limits and working when it is down. With `?barcode=<EAN/UPC>` it returns one product by its barcode (404 when Open Food Facts doesn't have it).
 
 Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `BarcodeDetector` where it exists, otherwise a self-hosted WebAssembly ZXing decoder (~1 MB, loaded only when the barcode view opens). If the camera is unavailable you can snap a photo of the barcode or type its digits.
 - `api/usage.js`: owner-only daily scan counts and token totals per model (`GET /api/usage?days=30` with the `x-access-code` header), for working out what a scan costs.

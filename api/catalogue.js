@@ -1,7 +1,9 @@
 // Store catalogue search backed by Open Food Facts (open database of product labels).
 // 1. Find products sold at the chosen store in Ireland (falls back to the same store elsewhere).
-// 2. Fetch label nutrition for the top matches in parallel.
-import { cors, guard, method, RULES } from './_shared.js';
+// 2. Read label nutrition for the top matches: saved copies first, the rest in one bulk request.
+// Open Food Facts allows about 15 product reads and 10 searches a minute per server address, shared by
+// everyone using the app, so each request saved here matters.
+import { cors, guard, method, readCache, RULES, writeCache } from './_shared.js';
 import { normaliseGtin } from '../src/lib/gtin.js';
 
 const UA = 'FuelTracker/1.0 (personal calorie tracker; contact via app owner)';
@@ -28,11 +30,11 @@ export default async function handler(req, res) {
       broadened = more.length > codes.length;
       codes = [...new Set([...codes, ...more])];
     }
-    const found = await Promise.allSettled(codes.slice(0, MAX).map((code) => productByCode(code, 6000)));
-    const products = found.map((f) => f.value).filter(Boolean);
-    const unread = found.filter((f) => f.status === 'rejected').length;
+    const found = await lookup(codes.slice(0, MAX));
+    const products = found.map((f) => f.product).filter(Boolean);
+    const unread = found.filter((f) => f.error).length;
     // Products that could not be read are not "no results": say so, and never keep that answer at the edge.
-    if (unread && !products.length) throw found.find((f) => f.status === 'rejected').reason;
+    if (unread && !products.length) throw found.find((f) => f.error).error;
     res.setHeader('Cache-Control', unread ? 'no-store' : 'public, s-maxage=86400, stale-while-revalidate=604800');
     return res.status(200).json({ products, broadened });
   } catch (e) {
@@ -47,7 +49,8 @@ async function barcodeLookup(req, res) {
   if (!code) return res.status(400).json({ error: 'bad_barcode' });
   if (!(await guard(req, res, RULES.catalogue))) return;
   try {
-    const found = await productByCode(code);
+    const [{ product: found, error }] = await lookup([code]);
+    if (error) throw error;
     if (!found) {
       res.setHeader('Cache-Control', 'public, s-maxage=3600');
       return res.status(404).json({ error: found === false ? 'no_nutrition' : 'not_found', code });
@@ -58,6 +61,52 @@ async function barcodeLookup(req, res) {
     console.error('barcode lookup failed', String(e?.message || e));
     return res.status(502).json({ error: 'catalogue_unavailable' });
   }
+}
+
+const FRESH_MS = 7 * 86400000; // read a saved product again after a week
+const KEEP_S = 30 * 86400; // but keep it for a month, in case Open Food Facts is down
+const cacheKey = (code) => `off:1:${code}`; // raise the number when toProduct's output changes
+
+/**
+ * Products by code, in order, as { product } (null: not listed, false: no usable nutrition) or { error }
+ * when it could not be read and there is no saved copy.
+ */
+async function lookup(codes) {
+  const saved = await readCache(codes.map(cacheKey));
+  const isFresh = (s) => s && Date.now() - s.at < FRESH_MS;
+  const missing = codes.filter((_, i) => !isFresh(saved[i]));
+  const read = await readProducts(missing);
+  const at = Date.now();
+  // Unknown codes are not saved, so a product shows up as soon as someone adds it.
+  await writeCache([...read].filter(([, r]) => r.product != null).map(([code, r]) => [cacheKey(code), { at, p: r.product }]), KEEP_S);
+  return codes.map((code, i) => {
+    const r = read.get(code);
+    return r && !(r.error && saved[i]) ? r : { product: saved[i].p };
+  });
+}
+
+/** Reads products from Open Food Facts as a Map of code to { product } or { error }. */
+async function readProducts(codes) {
+  if (codes.length > 1) {
+    try {
+      const listed = await productsInBulk(codes);
+      return new Map(codes.map((code) => [code, { product: listed.has(code) ? toProduct(listed.get(code)) || false : null }]));
+    } catch (e) {
+      console.error('bulk product read failed', String(e?.message || e));
+    }
+  }
+  const ms = codes.length > 1 ? 5000 : 8000;
+  return new Map(await Promise.all(codes.map(async (code) => [code, await productByCode(code, ms).then((product) => ({ product }), (error) => ({ error }))])));
+}
+
+async function productsInBulk(codes) {
+  const u = new URL('https://world.openfoodfacts.org/api/v2/search');
+  u.searchParams.set('code', codes.join(','));
+  u.searchParams.set('fields', FIELDS);
+  u.searchParams.set('page_size', String(codes.length));
+  const d = await getJson(u, 5000);
+  if (!Array.isArray(d.products)) throw new Error('unexpected reply');
+  return new Map(d.products.map((p) => [String(p.code), p]));
 }
 
 /** Tells "not in the database, or no label nutrition" (null) apart from "could not reach it" (throws). */
