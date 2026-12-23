@@ -464,6 +464,14 @@ export function setMode(mode) {
   planChanged({ kind: 'mode', mode });
 }
 
+/** Follow a target the person set: { delta, protein?, carbs?, fat? } (see calc.js). It stays stored when a preset is picked later. */
+export function setCustom(custom) {
+  if (db.profile.mode === 'custom' && same($state.snapshot(db.profile.custom), custom)) return;
+  db.profile.custom = custom;
+  db.profile.mode = 'custom';
+  planChanged({ kind: 'mode', mode: 'custom' });
+}
+
 /** Move the daily target by `delta` kcal. Returns what undoAdjust needs to take it back. */
 export function applyAdjust(delta) {
   const before = { adjust: db.profile.adjust || 0, adjustedOn: db.adjustedOn };

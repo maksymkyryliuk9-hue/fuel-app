@@ -6,9 +6,9 @@
   import Icon from '../components/Icon.svelte';
   import { reveal } from '../lib/reveal.js';
   import { db, setMode, resetAdjust, setProfileField } from '../lib/store.svelte.js';
-  import { ui, t, tSplit, fmt, openSheet } from '../lib/ui.svelte.js';
+  import { ui, t, tSplit, fmt, openSheet, planName } from '../lib/ui.svelte.js';
   import { FIELDS } from '../lib/fields.js';
-  import { JOBS, MODES, MIN_KCAL, REF_LEAN, dayTypes, maintenance, targets, weekPlan, stepRate, leanMass, bmr, ffmi, ffmiBand, ffmiScale } from '../lib/calc.js';
+  import { ADULT, JOBS, MODES, MIN_KCAL, REF_LEAN, dayTypes, maintenance, targets, weekPlan, stepRate, leanMass, bmr, ffmi, ffmiBand, ffmiScale } from '../lib/calc.js';
   import { toInput } from '../lib/num.js';
 
   let { active } = $props();
@@ -16,6 +16,7 @@
 
   const p = $derived(db.profile);
   const tg = $derived(targets(p));
+  const minor = $derived(p.age < ADULT);
   const maint = $derived(maintenance(p));
   const days = $derived(dayTypes(p));
   const plan = $derived(weekPlan(p));
@@ -72,7 +73,7 @@
       value: m,
       label: t('stats.mode.' + m),
       sub: deficit ? fmt().signedInt(-deficit) : '0',
-      disabled: tg.limit === 'age' && deficit > 0
+      disabled: minor && deficit > 0
     }))
   );
   const jobs = $derived(Object.keys(JOBS).map((j) => ({ value: j, label: t('stats.' + j) })));
@@ -104,7 +105,7 @@
   {#if ui.statsPage === 'burn'}
     <div class="stack" role="tabpanel" id="stats-panel" aria-label={pages.find((x) => x.value === ui.statsPage).label}>
       <p class="headline rise" style="--i:1">
-        {#each [tSplit('stats.burnHead', 'kcal', { kcal: int(maint) + ' ' + t('common.kcal'), mode: t('stats.modeName.' + tg.mode), target: int(tg.kcal) })] as h}{h[0]}<span class="hl">{h[1]}</span>{h[2]}{/each}
+        {#each [tSplit('stats.burnHead', 'kcal', { kcal: int(maint) + ' ' + t('common.kcal'), mode: planName(tg), target: int(tg.kcal) })] as h}{h[0]}<span class="hl">{h[1]}</span>{h[2]}{/each}
       </p>
 
       <section class="card rise" style="--i:2" aria-label={t('stats.weeklyAvg')}>
@@ -178,7 +179,18 @@
       <h2 class="section rise" style="--i:9"><span class="num">03</span><span class="rule"></span><span>{t('stats.dailyTarget')}</span></h2>
       <section class="card rise" style="--i:9" aria-label={t('stats.dailyTarget')}>
         <div class="card-body">
-          <Seg options={modes} value={tg.mode} onchange={setMode} label={t('stats.dailyTarget')} />
+          <div class="row modes">
+            <Seg options={modes} value={tg.mode} onchange={setMode} label={t('stats.dailyTarget')} />
+            <button class="icon-btn own" class:on={tg.mode === 'custom'} aria-label={t(tg.mode === 'custom' ? 'target.edit' : 'target.add')} onclick={() => openSheet('target')}>
+              <Icon name={tg.mode === 'custom' ? 'edit' : 'plus'} size={20} stroke={2.6} />
+            </button>
+          </div>
+          {#if tg.intensity}
+            <div class="row ownrow">
+              <span class="tag">{planName(tg)}</span>
+              <span class="note">{t(p.custom.delta < 0 ? 'target.below' : p.custom.delta ? 'target.above' : 'target.level', { kcal: int(Math.abs(p.custom.delta)) })}</span>
+            </div>
+          {/if}
           {#if limitText}<p class="limit" role="status">{limitText}</p>{/if}
           <div class="between trow">
             <span class="num-xl target"><CountUp value={tg.kcal} format={int} /><span class="kunit"> {t('common.kcal').toUpperCase()}</span></span>
@@ -194,13 +206,13 @@
               <div class="track thin" use:reveal><div class="fill" style="--v:{tg.pct[k]}; background: var(--{k})"></div></div>
             </div>
           {/each}
-          {#if p.adjust && !(tg.limit === 'age' && p.adjust < 0)}
+          {#if p.adjust && !(minor && p.adjust < 0)}
             <div class="between adj">
               <p class="note">{t('stats.adjustNote', { kcal: fmt().signedInt(p.adjust) })}</p>
               <button class="chip" onclick={resetAdjust}>{t('stats.adjustReset')}</button>
             </div>
           {/if}
-          <p class="note">{t('stats.targetNote', { rate: one(MODES[tg.mode].protein / REF_LEAN) })}</p>
+          <p class="note">{tg.mode === 'custom' ? t('target.note') : t('stats.targetNote', { rate: one(MODES[tg.mode].protein / REF_LEAN) })}</p>
         </div>
       </section>
 
@@ -300,6 +312,12 @@
   .under { padding-top: 10px; }
   .trow, .mrow .row { flex-wrap: wrap; }
   .pace { white-space: nowrap; }
+  .modes { gap: 8px; }
+  .modes :global(.seg) { flex: 1; min-width: 0; }
+  .own { width: 52px; height: 52px; border-radius: 26px; border-color: var(--line-2); background: var(--bg); color: var(--accent); }
+  .own.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  @media (max-width: 340px) { .modes { gap: 6px; } .own { width: 44px; height: 44px; border-radius: 22px; } }
+  .ownrow { flex-wrap: wrap; gap: 6px 10px; }
   .limit { margin: 0; font-size: 0.875em; line-height: 1.4; }
   .mrow { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
   .mname { flex: 1; font-size: 1em; font-weight: 600; text-transform: uppercase; }

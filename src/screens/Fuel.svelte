@@ -6,7 +6,7 @@
   import { tick } from 'svelte';
   import { reveal } from '../lib/reveal.js';
   import { db, targetsOn } from '../lib/store.svelte.js';
-  import { ui, t, fmt, openSheet, unitLabel } from '../lib/ui.svelte.js';
+  import { ui, t, fmt, openSheet, unitLabel, planName } from '../lib/ui.svelte.js';
   import { sumItems, itemTotals, clamp } from '../lib/calc.js';
   import { dayLead, paceNote, OVER } from '../lib/day.js';
   import { addDays, fromIso } from '../lib/dates.js';
@@ -171,7 +171,7 @@
         <div class="cal-nums">
           <span class="tiny">{t('fuel.eaten')}</span>
           <span class="num-xl eaten" class:over><CountUp value={tot.kcal} format={int} countIn /></span>
-          <span class="of">{example ? t('fuel.ofExample', { target: int(tg.kcal) }) : isToday ? t('fuel.ofTarget', { target: int(tg.kcal), mode: t('stats.modeName.' + tg.mode) }) : t('fuel.ofPast', { target: int(tg.kcal) })}</span>
+          <span class="of">{example ? t('fuel.ofExample', { target: int(tg.kcal) }) : isToday ? t('fuel.ofTarget', { target: int(tg.kcal), mode: planName(tg) }) : t('fuel.ofPast', { target: int(tg.kcal) })}</span>
         </div>
       </div>
       <div class="track" use:reveal><div class="fill" style="--v:{clamp(pct, 0, 1)}; background: {over ? 'var(--warn)' : 'var(--accent)'}"></div></div>

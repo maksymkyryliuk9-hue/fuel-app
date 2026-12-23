@@ -19,6 +19,7 @@ describe('setup draft', () => {
 
   it('comes back as it was left, and survives damaged data', () => {
     expect(readDraft({ ...filled, page: 1 }, DEFAULT_PROFILE)).toEqual({ ...filled, page: 1 });
+    expect(newDraft({ ...DEFAULT_PROFILE, mode: 'custom', custom: { delta: -600 } }).mode).toBe('cut');
     expect(readDraft({ page: 9, sex: 5, w: null, mode: 'toString' }, DEFAULT_PROFILE)).toEqual(newDraft(DEFAULT_PROFILE));
   });
 

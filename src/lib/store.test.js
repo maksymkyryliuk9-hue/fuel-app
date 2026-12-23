@@ -30,6 +30,19 @@ describe('targets by day', () => {
     expect(s.db.changes.at(-1).kind).toBe('mode');
   });
 
+  it('a target of your own is logged, survives a reload and stays stored under a preset', () => {
+    s.finishSetup();
+    s.setCustom({ delta: -400, protein: 190 });
+    s.setCustom({ delta: -400, protein: 190 });
+    expect(s.db.changes.filter((c) => c.mode === 'custom')).toHaveLength(1);
+    expect(s.targetsOn('2026-12-20')).toMatchObject({ mode: 'custom', protein: 190 });
+    const read = s.readBackup(s.exportBackup());
+    expect(read.skipped).toBe(0);
+    expect(read.state.profile).toMatchObject({ mode: 'custom', custom: { delta: -400, protein: 190 } });
+    s.setMode('cut');
+    expect(s.db.profile.custom).toEqual({ delta: -400, protein: 190 });
+  });
+
   it('older data without a target log gets one', () => {
     const n = s.normalise({ v: 1, changes: [{}, {}] });
     expect(n.targetLog).toHaveLength(1);

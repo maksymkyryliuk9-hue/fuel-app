@@ -12,7 +12,7 @@ export const ui = $state({
   statsPage: 'burn',
   date: iso(),
   today: iso(),
-  sheet: null, // { kind: 'week' | 'add' | 'edit' | 'weigh' | 'memoryInfo' | 'policy', ...options }
+  sheet: null, // { kind: 'week' | 'add' | 'edit' | 'weigh' | 'target' | 'memoryInfo' | 'policy', ...options }
   covered: false, // true from the moment a sheet opens until its closing animation has ended
   toast: null // { id, msg, undo? }
 });
@@ -90,6 +90,11 @@ export function undoToast() {
   undo?.();
   // The button that had focus is going away.
   if (typeof document !== 'undefined') setTimeout(() => (document.querySelector('.panel') ?? document).contains(document.activeElement) || focusScreen(), 0);
+}
+
+/** The name of the plan behind a result of targets(): a target the person set goes by how hard it is. */
+export function planName(tg) {
+  return tg.intensity ? t('intensity.' + tg.intensity.key) : t('stats.modeName.' + tg.mode);
 }
 
 /** A stored unit code ('g', 'ml') in the app's language. */

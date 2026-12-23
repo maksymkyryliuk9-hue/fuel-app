@@ -7,7 +7,7 @@ A home-screen web app for iPhone and Android: calories and macros, body stats an
 | Tab | What it does |
 |---|---|
 | **Fuel** | Today's calories, protein, carbs and fat with a weekly chart under each; a board of Breakfast / Lunch / Snacks / Dinner; one add hub for search, barcode, photo or quick add, plus one-tap saved meals (up to 50, with a Manage view), “repeat yesterday’s meal” and a weigh-in shortcut; browse past days. |
-| **Stats** | Two pages. *Burn & target*: weekly average burn, Mon–Sun plan, editable activity cards, per-day breakdown, Maintain / −250 / −500 targets. *Body & FFMI*: editable body cards, lean/fat mass, BMR, FFMI scale. |
+| **Stats** | Two pages. *Burn & target*: weekly average burn, Mon–Sun plan, editable activity cards, per-day breakdown, Maintain / −250 / −500 targets or your own deficit, surplus and macros. *Body & FFMI*: editable body cards, lean/fat mass, BMR, FFMI scale. |
 | **Trends** | Weight, body fat and calories over 7D–1Y, weigh-in logging, the two-week calibration check-in (±150–200 kcal), and a log of plan changes. |
 | **Settings** | Text size, body font, wide or condensed titles, label font, motion (auto/full/reduced), language, backup export/import, access code. |
 

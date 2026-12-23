@@ -15,6 +15,15 @@ export const PAGES = [
 
 export const typicalFat = (sex) => TYPICAL_FAT[sex] ?? TYPICAL_FAT.male;
 
+/** Setup only offers the presets, so a target the person already set by hand starts at the closest one. */
+function startMode({ mode, custom }) {
+  if (mode === 'custom') {
+    const off = (m) => Math.abs(MODES[m].deficit + (custom?.delta ?? 0));
+    return Object.keys(MODES).reduce((a, b) => (off(b) < off(a) ? b : a));
+  }
+  return mode !== DEFAULT_PROFILE.mode ? mode : 'maint';
+}
+
 /** Start from anything the person already changed in Stats. Body numbers that are still the example stay blank. */
 export function newDraft(profile) {
   const own = (k, start) => (profile[k] !== DEFAULT_PROFILE[k] ? String(profile[k]) : start);
@@ -31,7 +40,7 @@ export function newDraft(profile) {
     workSteps: own('workSteps', String(TYPICAL_STEPS[job])),
     offSteps: own('offSteps', '5000'),
     lifts: own('lifts', '0'),
-    mode: profile.mode !== DEFAULT_PROFILE.mode ? profile.mode : 'maint'
+    mode: startMode(profile)
   };
 }
 

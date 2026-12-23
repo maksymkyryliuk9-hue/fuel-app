@@ -6,6 +6,7 @@
   import Toast from './components/Toast.svelte';
   import TabBar from './components/TabBar.svelte';
   import EditorSheet from './sheets/EditorSheet.svelte';
+  import TargetSheet from './sheets/TargetSheet.svelte';
   import WeighSheet from './sheets/WeighSheet.svelte';
   import WeekSheet from './sheets/WeekSheet.svelte';
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
@@ -61,6 +62,8 @@
   {#key ui.sheet}<EditorSheet opts={ui.sheet} />{/key}
 {:else if ui.sheet?.kind === 'weigh'}
   {#key ui.sheet}<WeighSheet opts={ui.sheet} />{/key}
+{:else if ui.sheet?.kind === 'target'}
+  <TargetSheet />
 {:else if ui.sheet?.kind === 'week'}
   <WeekSheet opts={ui.sheet} />
 {:else if ui.sheet?.kind === 'add'}
