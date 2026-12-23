@@ -50,7 +50,7 @@ async function barcodeLookup(req, res) {
     const found = await productByCode(code);
     if (!found) {
       res.setHeader('Cache-Control', 'public, s-maxage=3600');
-      return res.status(404).json({ error: 'not_found', code });
+      return res.status(404).json({ error: found === false ? 'no_nutrition' : 'not_found', code });
     }
     res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
     return res.status(200).json({ product: found });
@@ -72,7 +72,8 @@ async function productByCode(code, ms = 8000) {
     if (r.status === 404) return null;
     if (!r.ok) throw new Error('http ' + r.status);
     const d = await r.json();
-    return d.status === 0 ? null : toProduct(d.product);
+    if (d.status === 0 || !d.product) return null;
+    return toProduct(d.product) || false; // false: listed, but without usable nutrition values
   } finally {
     clearTimeout(timer);
   }
@@ -115,11 +116,14 @@ export function toProduct(p) {
   const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
   let kcal = num(n['energy-kcal_100g']);
   if (!Number.isFinite(kcal) && Number.isFinite(num(n.energy_100g))) kcal = num(n.energy_100g) / 4.184;
-  const pr = num(n.proteins_100g);
-  const c = num(n.carbohydrates_100g);
-  const f = num(n.fat_100g);
+  // Water and diet drinks are 0 kcal, often with the rest of the label left out: nothing there means 0.
+  const macro = (v) => (kcal === 0 && !Number.isFinite(num(v)) ? 0 : num(v));
+  const pr = macro(n.proteins_100g);
+  const c = macro(n.carbohydrates_100g);
+  const f = macro(n.fat_100g);
+  if (kcal === 0 && (pr >= 1 || f >= 1)) return null; // protein or fat always has calories, so the 0 is a gap in the data
   const name = (p.product_name_en || p.product_name || '').trim();
-  if (!name || ![kcal, pr, c, f].every(Number.isFinite) || kcal <= 0 || kcal > 950) return null;
+  if (!name || ![kcal, pr, c, f].every(Number.isFinite) || kcal < 0 || kcal > 950) return null;
   const brands = (Array.isArray(p.brands) ? p.brands : String(p.brands || '').split(','))
     .map((b) => b.replace(/^[a-z]{2}:/, '').trim())
     .filter(Boolean);

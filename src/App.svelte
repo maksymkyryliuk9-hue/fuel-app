@@ -3,15 +3,20 @@
   import Stats from './screens/Stats.svelte';
   import Trends from './screens/Trends.svelte';
   import Settings from './screens/Settings.svelte';
+  import Toast from './components/Toast.svelte';
   import TabBar from './components/TabBar.svelte';
   import EditorSheet from './sheets/EditorSheet.svelte';
+  import WeighSheet from './sheets/WeighSheet.svelte';
   import WeekSheet from './sheets/WeekSheet.svelte';
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
   import PolicySheet from './sheets/PolicySheet.svelte';
   import SaveMealSheet from './sheets/SaveMealSheet.svelte';
+  import SavedMealsSheet from './sheets/SavedMealsSheet.svelte';
+  import ImportSheet from './sheets/ImportSheet.svelte';
+  import DataBanner from './components/DataBanner.svelte';
+  import SetupSheet from './sheets/SetupSheet.svelte';
   import { db } from './lib/store.svelte.js';
-  import { fade } from 'svelte/transition';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
   const FONTS = {
@@ -35,13 +40,15 @@
     r.style.setProperty('--title-weight', wide ? '900' : '700');
     r.style.setProperty('--title-size', wide ? (s.lang === 'ru' ? '2em' : '2.375em') : '3em');
     r.style.setProperty('--title-track', wide ? '0' : '-0.01em');
-    r.style.fontSize = 16 * (SCALE[s.size] || 1) + 'px';
+    r.style.fontSize = 100 * (SCALE[s.size] || 1) + '%'; // a percentage, so the browser's own text size counts too
     r.lang = s.lang;
     r.classList.toggle('reduce', reducedMotion());
   });
 </script>
 
-<div class="app" inert={!!ui.sheet}>
+<!-- Inert until a closing sheet has left, so the second tap of a double tap can't land on the page. -->
+<div class="app" inert={ui.covered}>
+  <DataBanner />
   <Fuel active={ui.tab === 'fuel'} />
   <Stats active={ui.tab === 'stats'} />
   <Trends active={ui.tab === 'trends'} />
@@ -50,8 +57,10 @@
 
 <TabBar />
 
-{#if ui.sheet?.kind === 'edit' || ui.sheet?.kind === 'weigh'}
+{#if ui.sheet?.kind === 'edit'}
   {#key ui.sheet}<EditorSheet opts={ui.sheet} />{/key}
+{:else if ui.sheet?.kind === 'weigh'}
+  {#key ui.sheet}<WeighSheet opts={ui.sheet} />{/key}
 {:else if ui.sheet?.kind === 'week'}
   <WeekSheet opts={ui.sheet} />
 {:else if ui.sheet?.kind === 'add'}
@@ -62,9 +71,15 @@
   <PolicySheet />
 {:else if ui.sheet?.kind === 'saveMeal'}
   <SaveMealSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'savedMeals'}
+  <SavedMealsSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'import'}
+  <ImportSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'setup'}
+  <SetupSheet />
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->
-<div class="toast-region" role="status" aria-live="polite">
-  {#if ui.toast}{#key ui.toast}<div class="toast" out:fade={{ duration: 150 }}>{ui.toast}</div>{/key}{/if}
+<div class="toast-region" class:shielded={ui.covered && !ui.sheet} role="status" aria-live="polite">
+  {#if ui.toast}{#key ui.toast.id}<Toast />{/key}{/if}
 </div>

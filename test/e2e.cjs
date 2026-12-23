@@ -1,6 +1,7 @@
 // End-to-end check in a phone-sized Chromium. Run the local server first:
 //   npm run build && NODE_USE_ENV_PROXY=1 node scripts/serve.js 8787
 //   node test/e2e.cjs [outDir]
+// Without a connection to Open Food Facts, MOCK_CATALOGUE=1 answers food lookups from this file instead.
 const { chromium } = require('playwright');
 const path = require('path');
 const fs = require('fs');
@@ -37,6 +38,13 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
       }
     });
   });
+
+  if (process.env.MOCK_CATALOGUE) {
+    const product = (code, name, brand, kcal, p, c, f, servingG, liquid = false) => ({ code, name, brand, quantity: '', servingG, liquid, per100: { kcal, p, c, f } });
+    const skyr = product('4056489000011', 'Skyr Natural', 'Milbona', 62, 11, 4, 0.2, 150);
+    const cola = product('5449000000996', 'Coca-Cola', 'Coca-Cola', 42, 0, 10.6, 0, 330, true);
+    await page.route('**/api/catalogue*', (r) => r.fulfill({ json: r.request().url().includes('barcode=') ? { product: cola } : { products: [skyr], broadened: false } }));
+  }
 
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForTimeout(1200);
@@ -177,7 +185,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   check('repeat adds yesterday’s breakfast', finalCount === 6, String(finalCount));
 
   // --- portion edit: draft, then save ---
-  await page.locator('.food').first().getByRole('button', { name: 'Edit portion' }).click();
+  await page.locator('.food').first().getByRole('button', { name: /^Edit: / }).click();
   await page.waitForTimeout(500);
   check('focus moves into editor', (await page.evaluate(() => document.activeElement?.id)) === 'ed-input');
   await page.screenshot({ path: `${OUT}/05-edit-portion.png` });

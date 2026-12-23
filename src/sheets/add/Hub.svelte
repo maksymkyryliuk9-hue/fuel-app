@@ -4,8 +4,8 @@
   import SavedList from './SavedList.svelte';
   import { db, logItems, touchSaved } from '../../lib/store.svelte.js';
   import { ui, t, fmt, openSheet } from '../../lib/ui.svelte.js';
-  import { yesterdaysMeal, mealTotals } from '../../lib/meals.js';
-  import { fromIso } from '../../lib/dates.js';
+  import { yesterdaysMeal, mealTotals, alreadyLogged } from '../../lib/meals.js';
+  import { fromIso, addDays } from '../../lib/dates.js';
 
   let { meal, go, addedMany } = $props();
   const int = (n) => fmt().int(n);
@@ -18,6 +18,14 @@
   ];
 
   const yday = $derived(yesterdaysMeal(db.days, ui.date, meal));
+  // Offered only until those foods are in this meal, so a second tap can't log them twice.
+  const canRepeat = $derived(yday.length > 0 && !alreadyLogged((db.days[ui.date] || []).filter((x) => x.meal === meal), yday));
+  // "Yesterday" is only true for today; on a past day the button names the day the foods come from.
+  const repeatLabel = $derived(
+    ui.date === ui.today
+      ? t('add.repeat', { meal: t('meal.' + meal) })
+      : t('add.repeatFrom', { meal: t('meal.' + meal), date: fmt().date(fromIso(addDays(ui.date, -1)), { weekday: 'short', day: 'numeric', month: 'short' }) })
+  );
   const ytot = $derived(mealTotals(yday));
   const saved = $derived(db.saved.slice(0, 5));
   const lastW = $derived(db.weights[db.weights.length - 1]);
@@ -27,9 +35,9 @@
   }
 
   function logSaved(m) {
-    const n = logItems(ui.date, meal, m.items);
+    const logged = logItems(ui.date, meal, m.items);
     touchSaved(m.id);
-    addedMany(n);
+    addedMany(logged);
   }
 </script>
 
@@ -43,11 +51,11 @@
   {/each}
 </div>
 
-{#if yday.length}
+{#if canRepeat}
   <button class="wide repeat" onclick={repeat}>
     <span class="wi" aria-hidden="true"><Icon name="repeat" size={18} /></span>
     <span class="wt">
-      <span class="label wl">{t('add.repeat', { meal: t('meal.' + meal) })}</span>
+      <span class="label wl">{repeatLabel}</span>
       <span class="ws">{t('add.mealSum', { items: t('pl.items', { n: yday.length }), kcal: int(ytot.kcal), p: int(ytot.p) })}</span>
     </span>
     <span class="wgo" aria-hidden="true"><Icon name="plus" size={18} stroke={2.6} /></span>
@@ -57,16 +65,17 @@
 <section class="block" aria-label={t('add.saved')}>
   <div class="between head">
     <h3 class="tiny">{t('add.saved')}</h3>
-    {#if db.saved.length > saved.length}<button class="link" onclick={() => go('search')}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
+    {#if db.saved.length}<button class="link" aria-label="{t('add.savedManage')}: {t('add.saved')}" onclick={() => openSheet('savedMeals', { meal })}>{t('add.savedManage')}</button>{/if}
   </div>
   {#if saved.length}
     <SavedList list={saved} onlog={logSaved} />
+    {#if db.saved.length > saved.length}<button class="link all" onclick={() => go('search', { allSaved: true })}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
   {:else}
     <p class="note empty"><Icon name="bookmark" size={16} />{t('add.savedEmpty')}</p>
   {/if}
 </section>
 
-<button class="wide weigh" onclick={() => openSheet('weigh')}>
+<button class="wide weigh" onclick={() => openSheet('weigh', { date: ui.date })}>
   <span class="wi" aria-hidden="true"><Icon name="scale" size={18} /></span>
   <span class="wt">
     <span class="label wl">{t('add.logWeighIn')}</span>
@@ -94,6 +103,7 @@
   .head { min-height: 32px; }
   .head h3 { margin: 0; }
   .link { min-height: 44px; border: 0; background: transparent; color: var(--accent); font-size: 0.8125em; font-weight: 700; padding: 0 4px; }
+  .all { align-self: center; }
   .empty { display: flex; gap: 10px; align-items: flex-start; padding: 14px 16px; border: 1.5px dashed var(--line-2); border-radius: 20px; }
   .empty :global(svg) { flex-shrink: 0; color: var(--accent); margin-top: 1px; }
 </style>

@@ -6,12 +6,12 @@ A home-screen web app for iPhone and Android: calories and macros, body stats an
 
 | Tab | What it does |
 |---|---|
-| **Fuel** | Today's calories, protein, carbs and fat with a weekly chart under each; a board of Breakfast / Lunch / Snacks / Dinner; one add hub for search, barcode, photo or quick add, plus one-tap saved meals, “repeat yesterday’s meal” and a weigh-in shortcut; browse past days. |
+| **Fuel** | Today's calories, protein, carbs and fat with a weekly chart under each; a board of Breakfast / Lunch / Snacks / Dinner; one add hub for search, barcode, photo or quick add, plus one-tap saved meals (up to 50, with a Manage view), “repeat yesterday’s meal” and a weigh-in shortcut; browse past days. |
 | **Stats** | Two pages. *Burn & target*: weekly average burn, Mon–Sun plan, editable activity cards, per-day breakdown, Maintain / −250 / −500 targets. *Body & FFMI*: editable body cards, lean/fat mass, BMR, FFMI scale. |
 | **Trends** | Weight, body fat and calories over 7D–1Y, weigh-in logging, the two-week calibration check-in (±150–200 kcal), and a log of plan changes. |
 | **Settings** | Text size, body font, wide or condensed titles, label font, motion (auto/full/reduced), language, backup export/import, access code. |
 
-Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor and Katch-McArdle; steps at 52 kcal/1,000 (scaled by weight); porter work 350 kcal; lifting 220 kcal; total ÷ 0.9 for digestion. `src/lib/calc.test.js` checks every number in the reference tables.
+Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor and Katch-McArdle; steps at 52 kcal/1,000 (scaled by weight); job effort on work days 0 (desk), 175 (on feet) or 350 kcal (heavy); lifting 220 kcal; total ÷ 0.9 for digestion. `src/lib/calc.test.js` checks every number in the reference tables.
 
 ## Data and privacy
 
@@ -22,7 +22,11 @@ Your log is stored only in the browser's storage on your phone. In the iPhone ap
 
 Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. With Upstash Redis connected, the rate-limit counters (keyed by install ID and by a hash of the IP address) are stored there for up to two days, and the daily usage totals, which hold no IDs, for 400 days. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
 
-Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
+Use **Settings → Data → Export backup** before changing phones. Import shows what is in the file next to what is on the phone before it replaces anything, and can be undone right after.
+
+Stored data and backups are checked entry by entry (`src/lib/validate.js`); damaged entries are left out and counted. If stored data can't be read, a copy stays on the device under `fuel.v1.unreadable.<time>` until **Erase all data**, and Settings → Data offers it as a file. If saving fails, a banner says so until it works again. Two tabs open in the same browser share their changes (`src/lib/merge.js`).
+
+Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
 
 ## Server functions (Vercel)
 
@@ -35,7 +39,7 @@ Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `Barco
 
 ### Limits and access
 
-Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. The owner's access code skips all limits.
+Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. If the model answered with something unusable, the device gets its scan back but the shared totals keep it, because the call was paid for. The owner's access code skips all limits.
 
 No access code or API key is needed in the app: it uses the server's `ANTHROPIC_API_KEY` from Vercel, and anyone with the app can scan, within the limits.
 
@@ -47,8 +51,8 @@ No access code or API key is needed in the app: it uses the server's `ANTHROPIC_
 
 | Name | Required | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, scanning shows "not set up yet". |
-| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | optional | Optional owner passphrase. Enter the same code in the app under Settings → Data to skip all limits and read `/api/usage`. Nobody else needs it. |
+| `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, the app says photo scanning isn't available; the reason is in the function logs and at `/api/health`. |
+| `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | optional | Optional owner passphrase. Enter the same code in the app under Settings → Data → For the app owner to skip all limits and read `/api/usage`. Nobody else needs it. |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | for public use | Added automatically when you connect Upstash Redis from the Vercel Marketplace. Holds the rate-limit counters and usage totals. |
 | `SCAN_DAILY_LIMIT` / `SCAN_DAILY_IP_LIMIT` / `SCAN_DAILY_GLOBAL_LIMIT` | no | Free photo scans per device per day (default 10), per IP (default 40) and for the whole server (default 500, so rotating device IDs can't run up your bill). Resets at midnight UTC. The owner's access code skips all of them. |
 | `CATALOGUE_MINUTE_LIMIT` / `CATALOGUE_MINUTE_IP_LIMIT` | no | Catalogue searches per minute per device (default 60) and per IP (default 300). |

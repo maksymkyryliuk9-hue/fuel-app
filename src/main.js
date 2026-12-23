@@ -10,6 +10,7 @@ import App from './App.svelte';
 import { isNative, hideSplash } from './lib/native.js';
 import { startNativeStorage } from './lib/store.svelte.js';
 import { t, toast } from './lib/ui.svelte.js';
+import { restorePlace, watchForUpdates } from './lib/update.js';
 
 const start = () => mount(App, { target: document.getElementById('app') });
 
@@ -17,13 +18,15 @@ if (isNative()) {
   startNativeStorage().then((ok) => {
     start();
     hideSplash();
-    if (!ok) toast(t('settings.storageFail'), 12000);
+    if (!ok) toast(t('settings.storageFail'), { ms: 12000 });
   });
 } else {
+  restorePlace();
   start();
 }
 
-// The iOS app's files are already on the phone, so it has no use for the offline cache.
+// The iOS app's files are already on the phone, so it has no use for the offline cache or for updates from it.
 if (!isNative() && 'serviceWorker' in navigator && import.meta.env.PROD) {
+  watchForUpdates();
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }

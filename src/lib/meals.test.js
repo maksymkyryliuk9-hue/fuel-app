@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { templateOf, mealTotals, yesterdaysMeal, searchSaved } from './meals.js';
+import { templateOf, mealTotals, yesterdaysMeal, searchSaved, alreadyLogged, sameName, freeName } from './meals.js';
 
 const skyr = { id: 'a1', meal: 'breakfast', time: '07:40', name: 'Skyr', brand: 'Milbona', store: 'Lidl IE', source: 'catalogue', product: { code: '20692230', per100: { kcal: 60, p: 11, c: 4, f: 0.2 } }, base: { kcal: 60, p: 11, c: 4, f: 0.2 }, baseQty: 100, qty: 200, unit: 'g' };
 const oats = { id: 'a2', meal: 'breakfast', time: '07:35', name: 'Oats', source: 'manual', base: { kcal: 300, p: 10, c: 50, f: 6 }, baseQty: 1, qty: 1, unit: 'portion' };
@@ -43,5 +43,26 @@ describe('saved meals', () => {
     expect(searchSaved(saved, 'oats').map((m) => m.id)).toEqual(['1', '2']);
     expect(searchSaved(saved, 'WRAP').map((m) => m.id)).toEqual(['3']);
     expect(searchSaved(saved, '  ')).toHaveLength(3);
+  });
+
+  it('matches the words of a search in any order, across the name and the foods', () => {
+    const saved = [{ id: '1', name: 'Usual breakfast', items: [templateOf(oats)] }, { id: '2', name: 'Breakfast', items: [templateOf(skyr)] }];
+    expect(searchSaved(saved, 'breakfast usual').map((m) => m.id)).toEqual(['1']);
+    expect(searchSaved(saved, 'skyr breakfast').map((m) => m.id)).toEqual(['2']);
+    expect(searchSaved(saved, 'breakfast pizza')).toEqual([]);
+    expect(searchSaved(saved, 'breakfast').map((m) => m.id)).toEqual(['2', '1']);
+  });
+
+  it('knows when all the foods of a meal are already logged, whatever the amount', () => {
+    expect(alreadyLogged([{ ...skyr, qty: 50 }, oats, wrap], [oats, skyr])).toBe(true);
+    expect(alreadyLogged([skyr], [oats, skyr])).toBe(false);
+    expect(alreadyLogged([oats], [oats, oats])).toBe(false);
+  });
+
+  it('finds a meal with the same name and a free one next to it', () => {
+    const saved = [{ name: 'Lunch' }, { name: 'Lunch (2)' }];
+    expect(sameName(saved, ' lunch ')).toBe(saved[0]);
+    expect(sameName(saved, 'Dinner')).toBeUndefined();
+    expect(freeName(saved, 'Lunch')).toBe('Lunch (3)');
   });
 });
