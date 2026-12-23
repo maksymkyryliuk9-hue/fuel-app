@@ -28,10 +28,15 @@ export default async function handler(req, res) {
       broadened = more.length > codes.length;
       codes = [...new Set([...codes, ...more])];
     }
-    const products = (await Promise.all(codes.slice(0, MAX).map(product))).filter(Boolean);
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
+    const found = await Promise.allSettled(codes.slice(0, MAX).map((code) => productByCode(code, 6000)));
+    const products = found.map((f) => f.value).filter(Boolean);
+    const unread = found.filter((f) => f.status === 'rejected').length;
+    // Products that could not be read are not "no results": say so, and never keep that answer at the edge.
+    if (unread && !products.length) throw found.find((f) => f.status === 'rejected').reason;
+    res.setHeader('Cache-Control', unread ? 'no-store' : 'public, s-maxage=86400, stale-while-revalidate=604800');
     return res.status(200).json({ products, broadened });
   } catch (e) {
+    console.error('catalogue search failed', String(e?.message || e));
     return res.status(502).json({ error: 'catalogue_unavailable' });
   }
 }
@@ -49,15 +54,16 @@ async function barcodeLookup(req, res) {
     }
     res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=604800');
     return res.status(200).json({ product: found });
-  } catch {
+  } catch (e) {
+    console.error('barcode lookup failed', String(e?.message || e));
     return res.status(502).json({ error: 'catalogue_unavailable' });
   }
 }
 
-/** Unlike product(), tells "not in the database" (null) apart from "could not reach it" (throws). */
-async function productByCode(code) {
+/** Tells "not in the database, or no label nutrition" (null) apart from "could not reach it" (throws). */
+async function productByCode(code, ms = 8000) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), ms);
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}?fields=${FIELDS}`, {
       headers: { 'User-Agent': UA, Accept: 'application/json' },
@@ -101,15 +107,6 @@ async function search(query) {
   u.searchParams.set('fields', 'code');
   const d = await getJson(u, 8000);
   return (d.hits || []).map((h) => h.code).filter((c) => /^\d{6,14}$/.test(String(c)));
-}
-
-async function product(code) {
-  try {
-    const d = await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}?fields=${FIELDS}`, 6000);
-    return toProduct(d.product);
-  } catch {
-    return null;
-  }
 }
 
 export function toProduct(p) {
