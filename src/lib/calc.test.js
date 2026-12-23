@@ -140,4 +140,22 @@ describe('calibration check-in', () => {
     const w = [13, 11, 9].map((n) => ({ date: day(n), kg: 89.23 })).concat([6, 4, 2].map((n) => ({ date: day(n), kg: 89 })));
     expect(checkIn(w, p, '2026-11-27').suggest).toBe(0);
   });
+  it('after an adjustment, waits 14 days and then judges only newer weigh-ins', () => {
+    const daily = Array.from({ length: 28 }, (_, i) => ({ date: day(27 - i), kg: 89 }));
+    expect(checkIn(daily, p, day(0), day(0))).toMatchObject({ ready: false, pausedDays: 14 });
+    expect(checkIn(daily, p, day(0), day(13))).toMatchObject({ ready: false, pausedDays: 1 });
+    // Heavy readings up to the day of the change must not leak into the comparison.
+    const heavyBefore = daily.map((w) => (w.date <= day(14) ? { ...w, kg: 95 } : w));
+    expect(checkIn(heavyBefore, p, day(0), day(14))).toMatchObject({ ready: true, actual: 0, suggest: -150 });
+  });
+  it('the planned pace is the mode\'s own, whatever has been adjusted', () => {
+    const w = [13, 11, 9, 6, 4, 2].map((n) => ({ date: day(n), kg: 89 }));
+    const plain = checkIn(w, p, day(0));
+    for (const adjust of [-150, -350, 200]) {
+      const r = checkIn(w, { ...p, adjust }, day(0));
+      expect(r.expected).toBe(plain.expected);
+      expect(r.suggest).toBe(-150);
+    }
+    expect(plain.expected).toBeCloseTo(-0.227, 3);
+  });
 });

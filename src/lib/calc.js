@@ -192,13 +192,20 @@ export function sumItems(items) {
   );
 }
 
+export const CHECKIN_PAUSE_DAYS = 14;
+
 /**
  * Calibration check-in (reference: weigh in 3–5×/week for 2–3 weeks, then adjust by ±150–200 kcal
  * from the weekly-average trend). Needs at least 3 weigh-ins in each of the last two 7-day windows.
+ * `adjustedOn` is the day of the last adjustment. The next suggestion waits until both windows lie
+ * after it, so it judges the new target and not the old one.
  */
-export function checkIn(weights, p, todayISO) {
+export function checkIn(weights, p, todayISO, adjustedOn = '') {
   const today = new Date(todayISO + 'T12:00:00');
   const ago = (iso) => Math.round((today - new Date(iso + 'T12:00:00')) / 86400000);
+  if (adjustedOn && ago(adjustedOn) < CHECKIN_PAUSE_DAYS) {
+    return { ready: false, pausedDays: CHECKIN_PAUSE_DAYS - ago(adjustedOn) };
+  }
   const last = weights.filter((w) => ago(w.date) >= 0 && ago(w.date) < 7);
   const prev = weights.filter((w) => ago(w.date) >= 7 && ago(w.date) < 14);
   const span = weights.length ? ago(weights[0].date) : 0;
@@ -207,13 +214,17 @@ export function checkIn(weights, p, todayISO) {
   }
   const avg = (a) => a.reduce((s, w) => s + w.kg, 0) / a.length;
   const actual = avg(last) - avg(prev); // kg per week
-  const expected = targets(p).weeklyChangeKg;
+  // The mode's own pace. Adjustments correct the calorie estimate; they don't make the plan faster.
+  const expected = targets({ ...p, adjust: 0 }).weeklyChangeKg;
   const gap = actual - expected; // positive: losing slower (or gaining faster) than planned
   let suggest = 0;
   if (gap > 0.15) suggest = -150;
   else if (gap < -0.15) suggest = 150;
   if (Math.abs(gap) > 0.35) suggest = suggest > 0 ? 200 : -200;
-  return { ready: true, actual, expected, gap, suggest };
+  // Never suggest a cut that would end at or below the lowest target the app allows.
+  const atFloor = suggest < 0 && !!targets({ ...p, adjust: (p.adjust || 0) + suggest }).floored;
+  if (atFloor) suggest = 0;
+  return { ready: true, actual, expected, gap, suggest, atFloor };
 }
 
 export function clamp(v, a, b) {

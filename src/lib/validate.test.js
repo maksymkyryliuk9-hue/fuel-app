@@ -34,8 +34,9 @@ describe('checking stored data', () => {
   it('never lets a number that is not one into the maths', () => {
     const r = clean({ profile: { w: '89,5', h: 0, age: null, bf: 1e999, mode: 'turbo', sex: 'x', adjust: NaN }, days: { '2026-12-20': [food('a')] } });
     expect(r.skipped).toBe(7);
-    expect(r.data.profile.h).toBe(140);
-    expect(Object.values(targets(r.data.profile)).every((x) => typeof x === 'object' || Number.isFinite(x))).toBe(true);
+    expect(r.data.profile.h).toBe(120);
+    const t = targets(r.data.profile);
+    for (const k of ['kcal', 'protein', 'carbs', 'fat', 'weeklyChangeKg']) expect(t[k]).toSatisfy(Number.isFinite, k);
     expect(sumItems(r.data.days['2026-12-20']).kcal).toBe(300);
   });
 

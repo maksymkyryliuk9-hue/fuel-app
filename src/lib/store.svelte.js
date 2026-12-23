@@ -4,7 +4,7 @@ import { DEFAULT_PROFILE, JOBS, maintenance, targets } from './calc.js';
 import { iso, nowHM } from './dates.js';
 import { templateOf } from './meals.js';
 import { isNative, clearExports } from './native.js';
-import { cleanData } from './validate.js';
+import { cleanData, isDay } from './validate.js';
 import { mergeStates, same } from './merge.js';
 import { correctionKeys } from './memory.js';
 
@@ -90,6 +90,7 @@ function fresh() {
     weights: [],
     changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
     targetLog: [targetEntry('', profile)], // the targets in force from each date; '' covers everything before the first change
+    adjustedOn: '', // day of the last check-in adjustment; the next suggestion waits two weeks from it
     recent: [],
     memoryHidden: { products: [], notes: [], clearedAt: 0 },
     saved: [],
@@ -111,6 +112,7 @@ function readState(data) {
     state: {
       v: 1,
       ...clean,
+      adjustedOn: isDay(data.adjustedOn) ? data.adjustedOn : clean.changes.findLast((c) => c.kind === 'adjust' || c.kind === 'adjustReset')?.date || '',
       // Someone who already changed their numbers has set the app up, even if they never closed the setup card.
       setupDone: !!data.setupDone || data.changes?.length > 1
     }
@@ -441,6 +443,15 @@ export function finishSetup() {
 export function setProfileField(field, value) {
   const from = db.profile[field];
   if (from === value) return;
+  // Weight and body fat are measurements: a new number is today's weigh-in, and the profile follows it.
+  if (field === 'w') {
+    logWeight(iso(), value);
+    return setBody(value, db.profile.bf);
+  }
+  if (field === 'bf') {
+    logWeight(iso(), db.weights.find((w) => w.date === iso())?.kg ?? db.profile.w, value);
+    return setBody(db.profile.w, value);
+  }
   db.profile[field] = value;
   planChanged({ kind: 'field', field, from, to: value });
 }
@@ -451,23 +462,83 @@ export function setMode(mode) {
   planChanged({ kind: 'mode', mode });
 }
 
+/** Move the daily target by `delta` kcal. Returns what undoAdjust needs to take it back. */
 export function applyAdjust(delta) {
-  db.profile.adjust = (db.profile.adjust || 0) + delta;
+  const before = { adjust: db.profile.adjust || 0, adjustedOn: db.adjustedOn };
+  const goal = targets(db.profile).kcal + delta;
+  db.profile.adjust = before.adjust + delta;
+  // A target held at its minimum hides part of an increase, so raise it until the change is real.
+  for (let i = 0; delta > 0 && i < 200 && targets(db.profile).kcal < goal; i++) db.profile.adjust += 10;
+  db.adjustedOn = iso();
   planChanged({ kind: 'adjust', delta });
+  return before;
+}
+
+export function undoAdjust({ adjust, adjustedOn }) {
+  db.profile.adjust = adjust;
+  db.adjustedOn = adjustedOn;
+  const i = db.changes.findLastIndex((c) => c.kind === 'adjust');
+  if (i >= 0) db.changes.splice(i, 1);
+  planChanged();
 }
 
 export function resetAdjust() {
   if (!db.profile.adjust) return;
   db.profile.adjust = 0;
+  db.adjustedOn = iso();
   planChanged({ kind: 'adjustReset' });
 }
 
-export function logWeight(date, kg, bf) {
-  const i = db.weights.findIndex((w) => w.date === date);
-  const entry = { date, kg, ...(bf != null ? { bf } : {}) };
-  if (i >= 0) db.weights[i] = { ...db.weights[i], ...entry };
-  else db.weights.push(entry);
-  db.weights.sort((a, b) => (a.date < b.date ? -1 : 1));
+/* ---------- weigh-ins ---------- */
+
+/**
+ * Save the weigh-in of a day; `from` moves an entry that was on another day.
+ * bf: a number sets the body fat, null removes it, undefined keeps what the entry has.
+ */
+export function logWeight(date, kg, bf, from = date) {
+  const before = db.weights.at(-1);
+  const old = db.weights.find((w) => w.date === from);
+  const fat = bf === undefined ? old?.bf : bf;
+  putWeights([...db.weights.filter((w) => w.date !== date && w.date !== from), { date, kg, ...(fat != null ? { bf: fat } : {}) }]);
+  if (db.weights.at(-1).date === date || before?.date === from) followNewest(before);
+}
+
+/** Delete a day's weigh-in. Returns what restoreWeight needs to undo it. */
+export function removeWeight(date) {
+  const before = db.weights.at(-1);
+  const entry = db.weights.find((w) => w.date === date);
+  if (!entry) return null;
+  const token = { entry: $state.snapshot(entry), w: db.profile.w, bf: db.profile.bf };
+  putWeights(db.weights.filter((w) => w.date !== date));
+  if (before.date === date) followNewest(before);
+  return token;
+}
+
+export function restoreWeight({ entry, w, bf }) {
+  putWeights([...db.weights.filter((x) => x.date !== entry.date), entry]);
+  if (db.weights.at(-1).date === entry.date) setBody(w, bf);
+}
+
+function putWeights(list) {
+  db.weights = list.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/** The profile's weight and body fat come from the newest weigh-in. Call only when that one changed. */
+function followNewest(before) {
+  const now = db.weights.at(-1);
+  if (!now) return;
+  let bf = now.bf ?? db.profile.bf;
+  // The reading the profile was using may be the one just removed: go back to the last one still logged.
+  if (now.bf == null && before?.bf != null && before.bf === db.profile.bf) bf = db.weights.findLast((w) => w.bf != null)?.bf ?? bf;
+  setBody(now.kg, bf);
+}
+
+/** Records the new targets for the day, but no plan change: a weigh-in is not a decision about the plan. */
+function setBody(w, bf) {
+  if (db.profile.w === w && db.profile.bf === bf) return;
+  db.profile.w = w;
+  db.profile.bf = bf;
+  planChanged();
 }
 
 /* ---------- backup ---------- */

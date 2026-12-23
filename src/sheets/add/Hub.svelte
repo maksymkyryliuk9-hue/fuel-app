@@ -75,7 +75,7 @@
   {/if}
 </section>
 
-<button class="wide weigh" onclick={() => openSheet('weigh')}>
+<button class="wide weigh" onclick={() => openSheet('weigh', { date: ui.date })}>
   <span class="wi" aria-hidden="true"><Icon name="scale" size={18} /></span>
   <span class="wt">
     <span class="label wl">{t('add.logWeighIn')}</span>
