@@ -263,7 +263,7 @@
   .now-wrap { display: flex; flex-direction: column; gap: 6px; }
   .now { font-size: 2.5em; }
   .u { font-size: 0.4em; color: var(--muted); }
-  .axis { font-size: 0.6875em; color: var(--muted); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+  .axis { font-size: 0.75em; color: var(--muted); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
   .empty { margin: 0; color: var(--muted); line-height: 1.45; }
   .tile { padding: 14px 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 20px; }
   .tv { font-size: 1.625em; }

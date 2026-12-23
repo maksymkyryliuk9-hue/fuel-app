@@ -19,6 +19,6 @@
 <style>
   .edit { display: flex; flex-direction: column; }
   .card-body { gap: 6px; padding: 14px 14px 12px; }
-  .big { font-size: 2.25em; }
-  .unit { font-size: 0.6875em; font-weight: 600; color: var(--muted); }
+  .big { font-size: min(2.25em, 10.5vw); } /* five digits still fit half of a narrow phone */
+  .unit { font-size: 0.75em; font-weight: 600; color: var(--muted); }
 </style>

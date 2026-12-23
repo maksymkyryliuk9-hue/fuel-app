@@ -82,7 +82,7 @@
   .bar.today { opacity: 0.45; }
   /* Each day carries its own piece of the line, so a target that changed during the week shows as a step. */
   .target { position: absolute; left: -5px; right: -5px; bottom: 0; border-top: 2px dashed var(--text); opacity: 0.6; z-index: 1; transform: translateY(calc(var(--p) * -190px)); transition: transform 280ms var(--ease); }
-  .target span { position: absolute; right: 5px; white-space: nowrap; bottom: 4px; font-size: 0.6875em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; background: var(--sheet); padding: 0 6px; }
+  .target span { position: absolute; right: 5px; white-space: nowrap; bottom: 4px; font-size: 0.75em; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; background: var(--sheet); padding: 0 6px; }
   .labels { display: flex; gap: 10px; margin-top: -8px; }
-  .labels span { flex: 1; text-align: center; font-size: 0.6875em; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .labels span { flex: 1; text-align: center; font-size: 0.75em; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 </style>

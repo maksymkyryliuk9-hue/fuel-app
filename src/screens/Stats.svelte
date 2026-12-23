@@ -274,9 +274,9 @@
   .wbar-wrap { height: 64px; width: 100%; display: flex; align-items: flex-end; }
   .wbar { width: 100%; height: 100%; border-radius: 8px 8px 4px 4px; transform-origin: bottom; transform: scaleY(0); transition: transform 0.8s var(--ease) calc(0.25s + var(--d) * 60ms), background-color 0.3s; }
   .week:global(.in) .wbar { transform: scaleY(var(--v)); }
-  .wday { font-size: 0.6875em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+  .wday { font-size: 0.75em; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
   .wday.gym { color: var(--accent); }
-  .wcode { font-size: 0.6875em; font-weight: 700; color: var(--muted); }
+  .wcode { font-size: 0.75em; font-weight: 700; color: var(--muted); }
   .toggle { min-height: 52px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between; font-family: var(--label); font-size: 0.9375em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
   .chev { color: var(--accent); display: inline-flex; transition: transform 200ms var(--ease); }
   .chev.open { transform: rotate(180deg); }
@@ -309,7 +309,7 @@
   .cta { box-shadow: none; }
   .tile { padding: 14px 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 20px; }
   .tv { font-size: 1.625em; }
-  .tsub { font-size: 0.6875em; color: var(--muted); }
+  .tsub { font-size: 0.75em; color: var(--muted); }
   .band { font-size: 0.9375em; text-transform: uppercase; }
   .scale { position: relative; padding-top: 6px; }
   .zones { position: relative; height: 14px; }

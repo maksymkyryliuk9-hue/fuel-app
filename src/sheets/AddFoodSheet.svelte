@@ -60,6 +60,13 @@
     closeSheet();
   }
 
+  // The four meals can be wider than a narrow phone: bring the chosen one into view.
+  let mealsRow = $state();
+  $effect(() => {
+    const chip = mealsRow?.children[MEALS.indexOf(meal)];
+    if (chip) mealsRow.scrollLeft = chip.offsetLeft + chip.offsetWidth / 2 - mealsRow.clientWidth / 2;
+  });
+
   async function go(v, opts = {}) {
     viewOpts = opts;
     view = v;
@@ -75,7 +82,7 @@
       <button class="back" onclick={() => go('hub')}><Icon name="back" size={16} stroke={2.4} />{t('add.allWays')}</button>
     {/if}
 
-    <div class="meals" role="group" aria-label={t('add.meal')}>
+    <div class="meals" role="group" bind:this={mealsRow} aria-label={t('add.meal')}>
       {#each MEALS as k (k)}
         <button class="chip" aria-pressed={meal === k} onclick={() => (meal = k)}>{t('meal.' + k)}</button>
       {/each}
@@ -97,7 +104,7 @@
 
 <style>
   .body { display: flex; flex-direction: column; gap: 16px; }
-  .meals { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px; flex-shrink: 0; }
+  .meals { position: relative; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 0 18px; flex-shrink: 0; }
   .meals::-webkit-scrollbar { display: none; }
   .back { align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; margin: -8px 0 -4px -6px; padding: 0 10px 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-family: var(--label); font-size: 0.8125em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 </style>

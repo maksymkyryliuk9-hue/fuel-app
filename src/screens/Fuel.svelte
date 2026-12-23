@@ -225,7 +225,7 @@
               <span class="tag">{int(tt.kcal)} {t('common.kcal')}</span>
               <span class="fmac">{t('macro.short', { p: Math.round(tt.p), c: Math.round(tt.c), f: Math.round(tt.f) })}</span>
             </div>
-            <button class="card-foot small-foot" aria-label="{t('fuel.editPortion')}: {it.name}" onclick={() => openSheet('edit', { date: ui.date, itemId: it.id })}><span>{t('fuel.editPortion')}</span><Icon name="edit" size={15} /></button>
+            <button class="card-foot small-foot" aria-label="{t('common.edit')}: {it.name}" onclick={() => openSheet('edit', { date: ui.date, itemId: it.id })}><span>{t('common.edit')}</span><Icon name="edit" size={15} /></button>
           </article>
         {/each}
         <div class="colacts">
@@ -264,7 +264,7 @@
   .cal { overflow: visible; }
   .cal-row { gap: 18px; }
   .cal-nums { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .eaten { font-size: 2.75em; color: var(--accent); }
+  .eaten { margin-bottom: 4px; font-size: 2.75em; color: var(--accent); }
   .hl.over, .eaten.over { color: var(--warn-text); }
   .sticker.warn { background: var(--warn); color: #fff; box-shadow: 0 0 22px var(--warn-a50); }
   .of { font-size: 0.8125em; font-weight: 600; color: var(--muted); }
@@ -282,7 +282,7 @@
   .addcard { min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; }
   .plus-ring { width: 40px; height: 40px; border-radius: 20px; border: 1.5px solid var(--accent); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
   .add-t { font-size: 0.875em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text); }
-  .add-s { font-size: 0.6875em; text-align: center; }
+  .add-s { font-size: 0.75em; text-align: center; }
   .board { align-items: start; }
   .column { min-width: 0; background: var(--card-2); border: 1px solid var(--line); border-radius: 24px; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
   .colhead { padding: 2px 4px; flex-wrap: wrap; gap: 2px 8px; }
@@ -295,7 +295,7 @@
   .ftime { font-size: 1.375em; color: var(--accent); }
   .qty { white-space: nowrap; font-size: 0.75em; font-weight: 600; }
   .fname { font-size: 1em; font-weight: 600; text-transform: uppercase; line-height: 1.15; overflow-wrap: anywhere; }
-  .fmac { font-size: 0.6875em; font-weight: 600; color: var(--muted); }
+  .fmac { font-size: 0.75em; font-weight: 600; color: var(--muted); }
   .small-foot { min-height: 44px; padding: 0 12px; font-size: 0.75em; border-radius: 0; }
   .colacts { display: flex; gap: 6px; }
   .colsave { width: 44px; min-height: 44px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
