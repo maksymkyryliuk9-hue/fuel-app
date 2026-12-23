@@ -6,6 +6,7 @@
   import ProductAmount from './ProductAmount.svelte';
   import { t, fmt } from '../../lib/ui.svelte.js';
   import { lookupBarcode } from '../../lib/api.js';
+  import { productOnly } from '../../lib/recent.js';
   import { startScan, decodeImage, cameraAvailable, warmUp } from '../../lib/barcode.js';
   import { normaliseGtin } from '../../lib/gtin.js';
   import { isNative, nativePhoto } from '../../lib/native.js';
@@ -13,7 +14,8 @@
   let { log, added, go, errorText } = $props();
   const int = (n) => fmt().int(n);
 
-  // phase: starting | scanning | denied | nocamera | loadfail | looking | found | notfound | error
+  // phase: starting | scanning | denied | nocamera | loadfail | off (stopped on purpose)
+  //      | reading (a photo) | looking | found | notfound | nonutrition | error
   let phase = $state('starting');
   let code = $state('');
   let product = $state(null);
@@ -21,38 +23,36 @@
   let typed = $state('');
   let video = $state();
   let photoInput = $state();
-  let stopCam = null;
+  let nameEl = $state();
+  let scan = null; // AbortController of the running, or still starting, camera
   let gone = false;
   let addedOnce = $state(false);
 
   const camOk = cameraAvailable();
 
   async function startCamera() {
+    stopCamera();
     message = '';
     if (!camOk) {
       phase = 'nocamera';
       return;
     }
     phase = 'starting';
+    const mine = (scan = new AbortController());
     await tick();
     try {
-      const stop = await startScan(video, (c) => {
-        stopCam = null;
-        lookup(c);
-      });
-      if (gone) return stop();
-      stopCam = stop;
-      if (phase === 'starting') phase = 'scanning';
+      await startScan(video, lookup, mine.signal);
+      if (!mine.signal.aborted && phase === 'starting') phase = 'scanning';
     } catch (e) {
-      if (gone) return;
+      if (mine.signal.aborted) return; // left, or moved on to a photo or a typed number, while it was starting
       const name = e?.name || '';
       phase = name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'NotReadableError' ? 'nocamera' : 'loadfail';
     }
   }
 
   function stopCamera() {
-    stopCam?.();
-    stopCam = null;
+    scan?.abort();
+    scan = null;
   }
 
   async function lookup(c) {
@@ -65,13 +65,20 @@
       const r = await lookupBarcode(c);
       if (gone) return;
       product = r.product;
+      addedOnce = false;
       phase = 'found';
+      await tick();
+      nameEl?.focus({ preventScroll: true });
     } catch (e) {
       if (gone) return;
       if (e?.code === 'not_found') phase = 'notfound';
-      else {
+      else if (e?.code === 'no_nutrition') phase = 'nonutrition';
+      else if (e?.code === 'bad_barcode') {
+        phase = 'off';
+        message = t('bc.invalid');
+      } else {
         phase = 'error';
-        message = e?.code === 'bad_barcode' ? t('bc.invalid') : errorText(e);
+        message = errorText(e, 'barcode');
       }
     }
   }
@@ -101,14 +108,17 @@
   async function readPhoto(file) {
     stopCamera();
     message = '';
+    phase = 'reading';
+    let problem = 'bc.noneInPhoto';
     try {
       const c = await decodeImage(file);
+      if (gone) return;
       if (c) return lookup(c);
-      message = t('bc.noneInPhoto');
-    } catch {
-      message = t('bc.loadFail');
+    } catch (err) {
+      problem = err?.code === 'bad_image' ? 'bc.badImage' : 'bc.loadFail';
     }
-    if (phase === 'scanning' || phase === 'starting') phase = 'nocamera';
+    message = t(problem);
+    phase = 'off';
   }
 
   function submitTyped(e) {
@@ -123,8 +133,9 @@
 
   function addProduct(grams) {
     const p = product;
-    log({ name: p.name, brand: p.brand, source: 'barcode', product: $state.snapshot(p), base: p.per100, baseQty: 100, qty: grams, unit: p.liquid ? 'ml' : 'g' });
+    log({ name: p.name, brand: p.brand, source: 'barcode', product: productOnly($state.snapshot(p)), base: $state.snapshot(p.per100), baseQty: 100, qty: grams, unit: p.liquid ? 'ml' : 'g' });
     addedOnce = true;
+    nameEl?.focus({ preventScroll: true }); // the button is about to be disabled, which would drop focus
     added(false);
   }
 
@@ -159,15 +170,18 @@
   </div>
 {/if}
 
-<p class="status" aria-live="polite">
+<p class="status" class:sr-only={phase === 'found'} aria-live="polite">
   {#if message}<span class="err">{message}</span>
   {:else if phase === 'starting'}{t('bc.starting')}
   {:else if phase === 'scanning'}{t('bc.point')}
+  {:else if phase === 'reading'}{t('bc.reading')}
   {:else if phase === 'looking'}{t('bc.looking', { code })}
+  {:else if phase === 'found'}{t('bc.found', { name: product.name })}
   {:else if phase === 'denied'}<span class="err">{t('bc.denied')}</span>
   {:else if phase === 'nocamera'}{t('bc.noCamera')}
   {:else if phase === 'loadfail'}<span class="err">{t('bc.loadFail')}</span>
-  {:else if phase === 'notfound'}{t('bc.notFound', { code })}{/if}
+  {:else if phase === 'notfound'}{t('bc.notFound', { code })}
+  {:else if phase === 'nonutrition'}{t('bc.noNutrition', { code })}{/if}
 </p>
 
 {#if phase === 'found' && product}
@@ -175,25 +189,26 @@
     <div class="card-body">
       <div class="between"><span class="tag outline">{product.code}</span>{#if addedOnce}<span class="tag">{t('bc.added')}</span>{/if}</div>
       <div class="pinfo">
-        <span class="label pname">{product.name}</span>
+        <span class="label pname" tabindex="-1" bind:this={nameEl}>{product.name}</span>
         <span class="psub">{[product.brand, product.quantity].filter(Boolean).join(' · ')}</span>
-        <span class="psub"><b class="acc">{int(product.per100.kcal)} {t('common.kcal')}</b> {t('add.per100')} · {t('macro.short', { p: fmt().one(product.per100.p), c: fmt().one(product.per100.c), f: fmt().one(product.per100.f) })}</span>
+        <span class="psub"><b class="acc">{int(product.per100.kcal)} {t('common.kcal')}</b> {t(product.liquid ? 'add.per100ml' : 'add.per100')} · {t('macro.short', { p: fmt().one(product.per100.p), c: fmt().one(product.per100.c), f: fmt().one(product.per100.f) })}</span>
       </div>
-      {#key product.code}<ProductAmount {product} idPrefix="bc" onadd={addProduct} />{/key}
+      {#key product.code}<ProductAmount {product} idPrefix="bc" added={addedOnce} onadd={addProduct} />{/key}
     </div>
   </section>
-  <button class="btn" onclick={again}><Icon name="barcode" size={18} />{t('bc.again')}</button>
+  <button class="btn" class:primary={addedOnce} onclick={again}><Icon name="barcode" size={18} />{t('bc.again')}</button>
   <p class="note">{t('bc.source')}</p>
-{:else if phase === 'notfound'}
+{:else if phase === 'notfound' || phase === 'nonutrition'}
   <div class="grid2">
     <button class="btn primary" onclick={() => go('quick')}>{t('bc.useQuick')}</button>
     <button class="btn" onclick={again}>{t('bc.again')}</button>
   </div>
-{:else if phase === 'error' || phase === 'loadfail'}
+{:else if !live && phase !== 'looking' && phase !== 'reading'}
+  {#if phase === 'error'}<button class="btn primary" onclick={() => lookup(code)}>{t('common.retry')}</button>{/if}
   {#if camOk}<button class="btn" onclick={again}>{t('bc.retry')}</button>{/if}
 {/if}
 
-{#if phase !== 'found' && phase !== 'looking'}
+{#if phase !== 'found' && phase !== 'looking' && phase !== 'reading'}
   <div class="fallbacks">
     <input bind:this={photoInput} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
     <button class="btn" onclick={takePhoto}><Icon name="camera" size={18} />{t('bc.photo')}</button>
@@ -222,6 +237,7 @@
   .found.added { border-color: var(--accent-a50); }
   .pinfo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .pname { font-size: 1.125em; font-weight: 600; text-transform: uppercase; line-height: 1.15; }
+  .pname:focus { outline: none; }
   .psub { font-size: 0.75em; color: var(--muted); }
   .acc { color: var(--accent); }
   .fallbacks { display: flex; flex-direction: column; gap: 10px; }

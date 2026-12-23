@@ -69,7 +69,7 @@
   </div>
   {#if saved.length}
     <SavedList list={saved} onlog={logSaved} />
-    {#if db.saved.length > saved.length}<button class="link all" onclick={() => go('search')}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
+    {#if db.saved.length > saved.length}<button class="link all" onclick={() => go('search', { allSaved: true })}>{t('add.savedAll')} · {db.saved.length}</button>{/if}
   {:else}
     <p class="note empty"><Icon name="bookmark" size={16} />{t('add.savedEmpty')}</p>
   {/if}

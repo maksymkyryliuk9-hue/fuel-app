@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { normaliseGtin, checkDigitOk, expandUpcE } from '../src/lib/gtin.js';
 import catalogue from '../api/catalogue.js';
 import { _resetMemory } from '../api/_shared.js';
+import { startScan, decodeImage } from '../src/lib/barcode.js';
 
 function mockRes() {
   const r = { code: 0, body: null, headers: {} };
@@ -61,11 +62,12 @@ describe('barcode lookup endpoint', () => {
     expect(res.body).toEqual({ error: 'not_found', code: '4006381333931' });
   });
 
-  it('treats a product without label nutrition as not found', async () => {
+  it('says when a product is listed but has no nutrition values', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ status: 1, product: { code: '4006381333931', product_name: 'Pen', nutriments: {} } }), { status: 200 }));
     const res = mockRes();
     await catalogue(req('4006381333931'), res);
     expect(res.code).toBe(404);
+    expect(res.body).toEqual({ error: 'no_nutrition', code: '4006381333931' });
   });
 
   it('rejects an invalid code without calling out', async () => {
@@ -83,5 +85,50 @@ describe('barcode lookup endpoint', () => {
     const res = mockRes();
     await catalogue(req('5449000000996'), res);
     expect(res.code).toBe(502);
+  });
+});
+
+describe('camera scanning', () => {
+  const track = { stop: vi.fn() };
+  const video = () => ({ setAttribute() {}, play: async () => {}, readyState: 0, srcObject: null });
+  let getUserMedia;
+  beforeEach(() => {
+    track.stop.mockClear();
+    getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }));
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: (...a) => getUserMedia(...a) } });
+    vi.stubGlobal('BarcodeDetector', class {
+      static getSupportedFormats = async () => ['ean_13'];
+      detect = async () => [];
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('stops when told to', async () => {
+    const ctrl = new AbortController();
+    await startScan(video(), () => {}, ctrl.signal);
+    expect(track.stop).not.toHaveBeenCalled();
+    ctrl.abort();
+    expect(track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches off a camera that only starts after the scanner was left', async () => {
+    const ctrl = new AbortController();
+    let allow;
+    getUserMedia = () => new Promise((resolve) => (allow = () => resolve({ getTracks: () => [track] })));
+    const v = video();
+    const started = startScan(v, () => {}, ctrl.signal);
+    await vi.waitFor(() => expect(allow).toBeTypeOf('function'));
+    ctrl.abort();
+    allow();
+    await expect(started).rejects.toMatchObject({ name: 'AbortError' });
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    expect(v.srcObject).toBeNull();
+  });
+
+  it('tells a file that is not a picture apart from a photo without a barcode', async () => {
+    vi.stubGlobal('createImageBitmap', async () => { throw new DOMException('no', 'InvalidStateError'); });
+    await expect(decodeImage({})).rejects.toMatchObject({ code: 'bad_image' });
+    vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+    await expect(decodeImage({})).resolves.toBe('');
   });
 });

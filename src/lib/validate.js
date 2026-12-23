@@ -27,6 +27,13 @@ export function validAccessCode(code) {
 
 const isProduct = (p) => isObj(p) && !!text(p.code) && typeof p.name === 'string' && hasMacros(p.per100);
 
+/** A recent product. How much was logged last time is only a shortcut, so a broken amount is dropped, not the product. */
+function cleanRecent(p) {
+  if (!isProduct(p)) return null;
+  const { last, ...rest } = p;
+  return isObj(last) && isNum(last.qty) && last.qty > 0 && text(last.unit) ? p : rest;
+}
+
 /** What a logged food and a food in a saved meal have in common. Null when its numbers can't be used. */
 function cleanFood(x) {
   if (!isObj(x) || typeof x.name !== 'string' || !hasMacros(x.base)) return null;
@@ -164,7 +171,7 @@ export function cleanData(data, base, now = Date.now()) {
   const changes = list(data.changes, cleanChange).sort(byDate);
   const targetLog = list(data.targetLog, cleanTarget, (e) => e.date).sort(byDate);
   const weights = list(data.weights, cleanWeight, (w) => w.date).sort(byDate);
-  const recent = list(data.recent, (p) => (isProduct(p) ? p : null), (p) => p.code).slice(0, 12);
+  const recent = list(data.recent, cleanRecent, (p) => p.code).slice(0, 12);
   return {
     skipped,
     data: {

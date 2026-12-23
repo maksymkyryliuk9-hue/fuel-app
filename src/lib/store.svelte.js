@@ -7,6 +7,7 @@ import { isNative, clearExports } from './native.js';
 import { cleanData, isDay } from './validate.js';
 import { mergeStates, same } from './merge.js';
 import { correctionKeys } from './memory.js';
+import { rememberRecent } from './recent.js';
 
 const KEY = 'fuel.v1';
 const KEPT = 'fuel.v1.unreadable.'; // followed by the time: stored data the app couldn't read, kept in case it can be rescued
@@ -307,9 +308,7 @@ export function addItem(date, item) {
   const it = { id: uid(), at: Date.now(), ...item }; // `at` tells the food memory what was logged after a clear
   if (!db.days[date]) db.days[date] = [];
   db.days[date].push(it);
-  if (it.product?.code) {
-    db.recent = [it.product, ...db.recent.filter((p) => p.code !== it.product.code)].slice(0, 12);
-  }
+  if (it.product?.code) db.recent = rememberRecent(db.recent, it);
   return it.id;
 }
 
