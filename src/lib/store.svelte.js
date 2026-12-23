@@ -3,7 +3,7 @@
 import { DEFAULT_PROFILE, maintenance, targets } from './calc.js';
 import { iso, nowHM } from './dates.js';
 import { templateOf } from './meals.js';
-import { isNative } from './native.js';
+import { isNative, clearExports } from './native.js';
 
 const KEY = 'fuel.v1';
 export const VERSION = '1.0.0';
@@ -111,6 +111,7 @@ $effect.root(() => {
  */
 export async function startNativeStorage() {
   let ok = true;
+  clearExports(); // in case the app was closed while sharing a backup
   try {
     const { openSlots, documents } = await import('./nativeStorage.js');
     const slots = await openSlots(await documents());
@@ -121,7 +122,7 @@ export async function startNativeStorage() {
     }
     adapter = {
       save: (data) => slots.save(data).then((done) => (done && localAdapter.clear(), done)),
-      clear: () => (localAdapter.clear(), slots.clear())
+      clear: () => (localAdapter.clear(), clearExports(), slots.clear())
     };
   } catch {
     ok = false;

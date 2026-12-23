@@ -23,14 +23,25 @@ export async function nativePhoto(source) {
   return (await fetch(photo.webPath)).blob();
 }
 
+// Files made for the share sheet. They hold the whole log and any access code, so none may stay behind.
+const EXPORTS = 'exports';
+
+/** Deletes files made for the share sheet. */
+export async function clearExports() {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  await Filesystem.rmdir({ path: EXPORTS, directory: Directory.Cache, recursive: true }).catch(() => {}); // usually not there
+}
+
 /** Hands a text file to the iOS share sheet (download links do nothing in a web view). */
 export async function shareText(name, text) {
   const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
-  const { uri } = await Filesystem.writeFile({ path: name, data: text, directory: Directory.Cache, encoding: Encoding.UTF8 });
   try {
+    const { uri } = await Filesystem.writeFile({ path: `${EXPORTS}/${name}`, data: text, directory: Directory.Cache, encoding: Encoding.UTF8, recursive: true });
     await Share.share({ title: name, files: [uri] });
   } catch (e) {
     if (e?.message !== 'Share canceled') throw e;
+  } finally {
+    await clearExports();
   }
 }
 

@@ -5,9 +5,10 @@ import { isNative, nativePhoto, shareText } from '../src/lib/native.js';
 const camera = vi.hoisted(() => ({ takePhoto: vi.fn(), chooseFromGallery: vi.fn() }));
 const share = vi.hoisted(() => vi.fn());
 const writeFile = vi.hoisted(() => vi.fn(async () => ({ uri: 'file:///cache/fuel.json' })));
+const rmdir = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@capacitor/camera', () => ({ Camera: camera }));
 vi.mock('@capacitor/share', () => ({ Share: { share } }));
-vi.mock('@capacitor/filesystem', () => ({ Filesystem: { writeFile }, Directory: { Cache: 'CACHE' }, Encoding: { UTF8: 'utf8' } }));
+vi.mock('@capacitor/filesystem', () => ({ Filesystem: { writeFile, rmdir }, Directory: { Cache: 'CACHE' }, Encoding: { UTF8: 'utf8' } }));
 
 /** In-memory stand-in for the phone's Documents folder. */
 function fakeFs(files = {}) {
@@ -142,5 +143,19 @@ describe('native helpers', () => {
     await shareText('fuel.json', '{}');
     share.mockRejectedValue(new Error('boom'));
     await expect(shareText('fuel.json', '{}')).rejects.toThrow('boom');
+  });
+
+  it('leaves no copy of the backup behind, however sharing ends', async () => {
+    const shared = { path: 'exports', directory: 'CACHE', recursive: true };
+    for (const end of [() => Promise.resolve({}), () => Promise.reject(new Error('Share canceled')), () => Promise.reject(new Error('boom'))]) {
+      rmdir.mockClear();
+      share.mockImplementation(async () => {
+        expect(rmdir).not.toHaveBeenCalled(); // still there while the share sheet is open
+        return end();
+      });
+      await shareText('fuel.json', '{}').catch(() => {});
+      expect(writeFile).toHaveBeenLastCalledWith(expect.objectContaining({ path: 'exports/fuel.json', directory: 'CACHE' }));
+      expect(rmdir).toHaveBeenCalledWith(shared);
+    }
   });
 });

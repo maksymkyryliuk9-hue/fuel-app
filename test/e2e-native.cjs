@@ -17,6 +17,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   const errors = [];
   const disk = {}; // the phone's files; outlives page reloads
   const calls = [];
+  let shared = ''; // what the share sheet was given
   let cancelCamera = false;
   await ctx.exposeBinding('__native', (_, plugin, method, o = {}) => {
     calls.push(plugin + '.' + method);
@@ -25,12 +26,14 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
       if (method === 'readFile') return key in disk ? { ok: { data: disk[key] } } : { err: { code: 'OS-PLUG-FILE-0008', message: 'missing' } };
       if (method === 'writeFile') return (disk[key] = o.data), { ok: { uri: 'file:///' + key } };
       if (method === 'deleteFile') return delete disk[key], { ok: {} };
+      if (method === 'rmdir') return Object.keys(disk).filter((k) => k.startsWith(key + '/')).forEach((k) => delete disk[k]), { ok: {} };
     }
     if (plugin === 'Camera') return cancelCamera ? { err: { code: 'OS-PLUG-CAMR-0006', message: 'cancelled' } } : { ok: method === 'takePhoto' ? { webPath: PHOTO } : { results: [{ webPath: PHOTO }] } };
+    if (plugin === 'Share') shared = disk[o.files[0].replace('file:///', '')];
     return { ok: {} };
   });
   await ctx.addInitScript(() => {
-    const plugins = { Filesystem: ['readFile', 'writeFile', 'deleteFile'], Camera: ['takePhoto', 'chooseFromGallery'], Share: ['share'], Haptics: ['impact'], SplashScreen: ['hide'] };
+    const plugins = { Filesystem: ['readFile', 'writeFile', 'deleteFile', 'rmdir'], Camera: ['takePhoto', 'chooseFromGallery'], Share: ['share'], Haptics: ['impact'], SplashScreen: ['hide'] };
     window.webkit = { messageHandlers: { bridge: { postMessage() {} } } };
     window.Capacitor = {
       isNativePlatform: () => true,
@@ -83,8 +86,21 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   check('access code hidden', (await page.locator('input[type=password]').count()) === 0);
   await page.getByRole('button', { name: 'Export backup' }).click();
   await page.waitForTimeout(500);
-  const backup = Object.entries(disk).find(([k]) => k.startsWith('CACHE/fuel-backup-'));
-  check('export opens the share sheet', calls.includes('Share.share') && JSON.parse(backup?.[1] || '{}').app === 'fuel-tracker');
+  const cached = () => Object.keys(disk).filter((k) => k.startsWith('CACHE/'));
+  check('export opens the share sheet', JSON.parse(shared || '{}').app === 'fuel-tracker');
+  check('no backup copy left after sharing', cached().length === 0, cached().join());
+
+  // A copy left by a crash mid-share goes at the next launch, and with "Erase all data".
+  disk['CACHE/exports/old.json'] = '{}';
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+  check('leftover copy removed at launch', cached().length === 0, cached().join());
+  disk['CACHE/exports/old.json'] = '{}';
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Erase all data' }).click();
+  await page.waitForTimeout(800);
+  check('erase removes the log and any backup copy', cached().length === 0 && Object.keys(saved().data.days).length === 0 && saved().data.weights.length === 0, cached().join());
 
   // Files that can't be read are left alone, and the user is told.
   for (const k of Object.keys(disk)) disk[k] = 'damaged';

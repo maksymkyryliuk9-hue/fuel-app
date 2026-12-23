@@ -15,7 +15,7 @@ Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor
 
 ## Data and privacy
 
-Your log is stored only in the browser's storage on your phone. The app sends data out in two cases:
+Your log is stored only in the browser's storage on your phone. In the iPhone app it is stored in the app's files instead, which phone backups such as iCloud include. The app sends data out in two cases:
 
 - **Photo scans** (to `/api/analyze`, then Anthropic): the resized photo, the app language, the chosen store and the food memory, which is up to 30 usual products and 15 recent corrections built from the log (`src/lib/memory.js`). Clarify also sends the note and the earlier estimate.
 - **Catalogue searches and barcode lookups** (to `/api/catalogue`, then Open Food Facts): the search words and store, or the barcode number.
@@ -72,7 +72,7 @@ The app talks to https://fuel-application.vercel.app unless `VITE_API_BASE` name
 
 Building and signing the app needs macOS with Xcode 27+ (open `ios/App/App.xcodeproj`), and `npm ci` plus the command above must run first, because Xcode compiles the plugins from `node_modules`.
 
-What differs from the web app (`src/lib/native.js`, `src/lib/nativeStorage.js`): data lives in two alternating files in the app's Documents folder, so it is part of the phone's backups; photos come from the native camera and library; backups go through the share sheet; logging food gives a light tap; there is no service worker and no access code field. Barcode scanning uses the same scanner as the web app.
+What differs from the web app (`src/lib/native.js`, `src/lib/nativeStorage.js`): data lives in two alternating files in the app's Documents folder, so it is part of the phone's backups; photos come from the native camera and library; backups go through the share sheet, and the temporary copy is deleted afterwards; logging food gives a light tap; there is no service worker and no access code field. Barcode scanning uses the same scanner as the web app.
 
 The bundle ID `app.fueltracker.ios` is a placeholder. Set the final one in `capacitor.config.json` and in the Xcode project (`PRODUCT_BUNDLE_IDENTIFIER`, twice) before registering the app with Apple; it can't change after that. The icon and launch image come from `scripts/icons.cjs`.
 
