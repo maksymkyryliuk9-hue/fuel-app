@@ -13,12 +13,14 @@ const median = (xs) => {
 
 /**
  * days: { 'YYYY-MM-DD': [item, ...] } from the log.
- * hidden: { products: [code], notes: [itemId] } the user removed in Settings.
+ * hidden: { products: [code], notes: [itemId] } the user removed in Settings, and clearedAt (ms), when they last
+ * cleared the memory: items logged up to then are skipped. Items from before `at` was recorded count as older.
  * Returns { usual, corrections }, best first.
  */
 export function buildMemory(days, hidden = {}, today = new Date()) {
   const hideP = new Set(hidden.products || []);
   const hideN = new Set(hidden.notes || []);
+  const clearedAt = hidden.clearedAt || 0;
   const now = today.getTime();
   const byCode = new Map();
   const corrections = [];
@@ -27,7 +29,7 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
     if (!Array.isArray(items)) continue;
     const ageDays = Math.max(0, (now - Date.parse(date)) / DAY) || 0;
     for (const it of items) {
-      if (!it) continue;
+      if (!it || (clearedAt && (it.at || 0) <= clearedAt)) continue;
       if ((it.source === 'catalogue' || it.source === 'barcode') && it.product?.code && !hideP.has(it.product.code)) {
         const p = it.product;
         let u = byCode.get(p.code);

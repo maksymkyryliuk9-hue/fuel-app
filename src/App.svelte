@@ -8,6 +8,7 @@
   import WeekSheet from './sheets/WeekSheet.svelte';
   import AddFoodSheet from './sheets/AddFoodSheet.svelte';
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
+  import PolicySheet from './sheets/PolicySheet.svelte';
   import SaveMealSheet from './sheets/SaveMealSheet.svelte';
   import { db } from './lib/store.svelte.js';
   import { fade } from 'svelte/transition';
@@ -57,6 +58,8 @@
   {#key ui.sheet}<AddFoodSheet opts={ui.sheet} />{/key}
 {:else if ui.sheet?.kind === 'memoryInfo'}
   <MemoryInfoSheet />
+{:else if ui.sheet?.kind === 'policy'}
+  <PolicySheet />
 {:else if ui.sheet?.kind === 'saveMeal'}
   <SaveMealSheet opts={ui.sheet} />
 {/if}
