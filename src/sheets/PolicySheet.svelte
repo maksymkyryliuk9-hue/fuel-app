@@ -6,6 +6,7 @@
   import { MAX_USUAL, MAX_CORRECTIONS } from '../lib/memory.js';
   const SECTIONS = ['device', 'photo', 'anthropic', 'search', 'limits', 'hosting'];
   const CHOICES = ['skip', 'memory', 'backup', 'erase'];
+  const ADDRESS = '38 Arran Quay, Smithfield, D07 WNR2, Dublin, Ireland';
   const vars = { usual: MAX_USUAL, corrections: MAX_CORRECTIONS };
 </script>
 
@@ -22,6 +23,10 @@
     <ul>
       {#each CHOICES as k (k)}<li>{t('policy.choice.' + k)}</li>{/each}
     </ul>
+  </section>
+  <section>
+    <h3>{t('policy.contact')}</h3>
+    <p>{t('policy.contactText', { address: ADDRESS })}</p>
   </section>
   <p class="note">{t('policy.updated')}</p>
 </Sheet>

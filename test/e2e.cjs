@@ -269,11 +269,11 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
     return text;
   };
   const policyEn = await readPolicy('How we handle your data', '12b-policy');
-  check('data policy in English', /Anthropic/.test(policyEn) && /up to 30 usual products/.test(policyEn) && !/policy\.\w|\{\w+\}/.test(policyEn));
+  check('data policy in English', /Anthropic/.test(policyEn) && /up to 30 usual products/.test(policyEn) && /write to us at 38 /.test(policyEn) && !/policy\.\w|\{\w+\}/.test(policyEn));
   await page.getByRole('button', { name: 'Русский' }).click();
   await page.waitForTimeout(400);
   const policyRu = await readPolicy('Как мы обращаемся с вашими данными', '12c-ru-policy');
-  check('data policy in Russian', /Anthropic/.test(policyRu) && /не больше 30/.test(policyRu) && !/policy\.\w|\{\w+\}/.test(policyRu));
+  check('data policy in Russian', /Anthropic/.test(policyRu) && /не больше 30/.test(policyRu) && /по адресу: 38 /.test(policyRu) && !/policy\.\w|\{\w+\}/.test(policyRu));
   const ru = {};
   for (const [tab, file] of [['Питание', '13-ru-fuel'], ['Тело', '14-ru-stats'], ['Динамика', '15-ru-trends'], ['Настройки', '16-ru-settings']]) {
     await page.getByRole('button', { name: tab, exact: true }).click();
