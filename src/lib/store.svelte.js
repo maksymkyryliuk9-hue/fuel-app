@@ -43,6 +43,11 @@ export const DEFAULT_SETTINGS = {
   store: 'lidl'
 };
 
+function targetEntry(date, profile) {
+  const { kcal, protein, carbs, fat } = targets(profile);
+  return { date, kcal, protein, carbs, fat };
+}
+
 function fresh() {
   const profile = { ...DEFAULT_PROFILE };
   return {
@@ -52,6 +57,7 @@ function fresh() {
     days: {},
     weights: [],
     changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
+    targetLog: [targetEntry('', profile)], // the targets in force from each date; '' covers everything before the first change
     recent: [],
     memoryHidden: { products: [], notes: [], clearedAt: 0 },
     saved: [],
@@ -63,13 +69,16 @@ function fresh() {
 export function normalise(data) {
   if (!data || typeof data !== 'object' || data.v !== 1) return null;
   const base = fresh();
+  const profile = { ...base.profile, ...(data.profile || {}) };
+  const changes = Array.isArray(data.changes) ? data.changes : base.changes;
   return {
     v: 1,
-    profile: { ...base.profile, ...(data.profile || {}) },
+    profile,
     settings: { ...base.settings, ...(data.settings || {}) },
     days: data.days && typeof data.days === 'object' ? data.days : {},
     weights: Array.isArray(data.weights) ? data.weights : [],
-    changes: Array.isArray(data.changes) ? data.changes : base.changes,
+    changes,
+    targetLog: Array.isArray(data.targetLog) && data.targetLog.length ? data.targetLog : [targetEntry('', profile)],
     recent: Array.isArray(data.recent) ? data.recent.slice(0, 12) : [],
     memoryHidden: {
       products: Array.isArray(data.memoryHidden?.products) ? data.memoryHidden.products : [],
@@ -77,7 +86,8 @@ export function normalise(data) {
       clearedAt: Number.isFinite(data.memoryHidden?.clearedAt) ? data.memoryHidden.clearedAt : 0
     },
     saved: Array.isArray(data.saved) ? data.saved.filter((m) => m && typeof m.name === 'string' && Array.isArray(m.items)).slice(0, MAX_SAVED) : [],
-    setupDone: !!data.setupDone
+    // Someone who already changed their numbers has set the app up, even if they never closed the setup card.
+    setupDone: !!data.setupDone || changes.length > 1
   };
 }
 
@@ -129,12 +139,15 @@ export function updateItem(date, id, patch) {
   if (it) Object.assign(it, patch);
 }
 
+/** Take an item out of the log. Returns what restoreItem needs to undo it. */
 export function removeItem(date, id) {
   const list = db.days[date];
-  if (!list) return;
-  const i = list.findIndex((x) => x.id === id);
-  if (i >= 0) list.splice(i, 1);
+  const index = list ? list.findIndex((x) => x.id === id) : -1;
+  if (index < 0) return null;
+  const item = $state.snapshot(list[index]);
+  list.splice(index, 1);
   if (!list.length) delete db.days[date];
+  return { date, index, item };
 }
 
 /* ---------- food memory ---------- */
@@ -175,30 +188,62 @@ export function touchSaved(id) {
   if (i > 0) db.saved = [db.saved[i], ...db.saved.slice(0, i), ...db.saved.slice(i + 1)];
 }
 
+/** Put back an item that removeItem took out, in its old place. */
+export function restoreItem({ date, index, item }) {
+  if (!db.days[date]) db.days[date] = [];
+  db.days[date].splice(index, 0, item);
+}
+
 /* ---------- profile, weights, plan changes ---------- */
+
+/** The targets in force on a day: today's come from the profile, a past day keeps the ones it was lived with. */
+export function targetsOn(date) {
+  const now = targets(db.profile);
+  if (date >= iso()) return now;
+  let entry = db.targetLog[0];
+  for (const e of db.targetLog) if (e.date <= date) entry = e;
+  return entry || now;
+}
+
+/** Record a plan change and the targets it leads to. Before setup is finished the numbers are still a guess, so nothing is logged. */
+function planChanged(change) {
+  if (!db.setupDone) {
+    if (db.changes.length <= 1) db.changes = [{ date: iso(), kind: 'start', kcal: maintenance(db.profile) }];
+    db.targetLog = [targetEntry('', db.profile)];
+    return;
+  }
+  const today = iso();
+  db.targetLog = [...db.targetLog.filter((e) => e.date !== today), targetEntry(today, db.profile)];
+  if (change) db.changes.push({ date: today, ...change, kcal: targets(db.profile).kcal });
+}
+
+export function finishSetup() {
+  planChanged();
+  db.setupDone = true;
+}
 
 export function setProfileField(field, value) {
   const from = db.profile[field];
   if (from === value) return;
   db.profile[field] = value;
-  db.changes.push({ date: iso(), kind: 'field', field, from, to: value, kcal: targets(db.profile).kcal });
+  planChanged({ kind: 'field', field, from, to: value });
 }
 
 export function setMode(mode) {
   if (db.profile.mode === mode) return;
   db.profile.mode = mode;
-  db.changes.push({ date: iso(), kind: 'mode', mode, kcal: targets(db.profile).kcal });
+  planChanged({ kind: 'mode', mode });
 }
 
 export function applyAdjust(delta) {
   db.profile.adjust = (db.profile.adjust || 0) + delta;
-  db.changes.push({ date: iso(), kind: 'adjust', delta, kcal: targets(db.profile).kcal });
+  planChanged({ kind: 'adjust', delta });
 }
 
 export function resetAdjust() {
   if (!db.profile.adjust) return;
   db.profile.adjust = 0;
-  db.changes.push({ date: iso(), kind: 'adjustReset', kcal: targets(db.profile).kcal });
+  planChanged({ kind: 'adjustReset' });
 }
 
 export function logWeight(date, kg, bf) {

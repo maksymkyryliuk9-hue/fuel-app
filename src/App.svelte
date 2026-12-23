@@ -3,6 +3,7 @@
   import Stats from './screens/Stats.svelte';
   import Trends from './screens/Trends.svelte';
   import Settings from './screens/Settings.svelte';
+  import Toast from './components/Toast.svelte';
   import TabBar from './components/TabBar.svelte';
   import EditorSheet from './sheets/EditorSheet.svelte';
   import WeekSheet from './sheets/WeekSheet.svelte';
@@ -11,7 +12,6 @@
   import PolicySheet from './sheets/PolicySheet.svelte';
   import SaveMealSheet from './sheets/SaveMealSheet.svelte';
   import { db } from './lib/store.svelte.js';
-  import { fade } from 'svelte/transition';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
   const FONTS = {
@@ -66,5 +66,5 @@
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->
 <div class="toast-region" role="status" aria-live="polite">
-  {#if ui.toast}{#key ui.toast}<div class="toast" out:fade={{ duration: 150 }}>{ui.toast}</div>{/key}{/if}
+  {#if ui.toast}{#key ui.toast.id}<Toast />{/key}{/if}
 </div>

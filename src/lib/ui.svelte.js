@@ -13,18 +13,22 @@ export const ui = $state({
   date: iso(),
   today: iso(),
   sheet: null, // { kind: 'week' | 'add' | 'edit' | 'weigh' | 'memoryInfo' | 'policy', ...options }
-  toast: ''
+  toast: null // { id, msg, undo? }
 });
 
-// Keep "today" correct if the app stays open past midnight.
-if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
-    const now = iso();
-    if (now !== ui.today) {
-      if (ui.date === ui.today) ui.date = now;
-      ui.today = now;
-    }
-  }, 60000);
+/** Keep "today" correct if the app stays open past midnight. A past day the user chose stays chosen. */
+export function refreshToday() {
+  const now = iso();
+  if (now === ui.today) return;
+  if (ui.date === ui.today) ui.date = now;
+  ui.today = now;
+}
+if (typeof window !== 'undefined') {
+  setInterval(refreshToday, 60000);
+  // Timers stop while a phone has the app suspended, so check again the moment it comes back.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refreshToday());
+  window.addEventListener('pageshow', refreshToday);
+  window.addEventListener('focus', refreshToday);
 }
 
 export const i18n = {
@@ -62,10 +66,24 @@ export function osReducedMotion() {
 }
 
 let toastTimer;
-export function toast(msg) {
-  ui.toast = msg;
+let toastId = 0;
+/** Show a short message. With `undo` (a function), the message has an Undo button and stays longer. */
+export function toast(msg, { undo } = {}) {
+  ui.toast = { id: ++toastId, msg, undo };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (ui.toast = ''), 2600);
+  toastTimer = setTimeout(() => (ui.toast = null), undo ? 7000 : 2600);
+}
+
+export function undoToast() {
+  const undo = ui.toast?.undo;
+  clearTimeout(toastTimer);
+  ui.toast = null;
+  undo?.();
+}
+
+/** A stored unit code ('g', 'ml') in the app's language. */
+export function unitLabel(unit) {
+  return unit === 'ml' ? t('common.ml') : unit === 'g' ? t('common.g') : unit;
 }
 
 let opener = null;

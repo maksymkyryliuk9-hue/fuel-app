@@ -165,6 +165,8 @@ button:disabled { cursor: default; }
 
 /* ---------- toast ---------- */
 .toast { position: fixed; left: 50%; bottom: calc(100px + var(--safe-bottom)); transform: translateX(-50%); z-index: 60; background: var(--text); color: var(--bg); font-weight: 700; font-size: 0.875em; padding: 10px 16px; border-radius: 999px; max-width: calc(100% - 36px); text-align: center; animation: fade 200ms var(--ease) both; }
+.toast.has-undo { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 16px; }
+.toast-undo { min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- reduced motion ---------- */
 /* Reduced motion: nothing slides, scales or draws. Fades and colour changes stay (short), because they
