@@ -9,6 +9,7 @@
   import { ui, t, tSplit, fmt, openSheet } from '../lib/ui.svelte.js';
   import { FIELDS } from '../lib/fields.js';
   import { JOBS, MODES, MIN_KCAL, REF_LEAN, dayTypes, maintenance, targets, weekPlan, stepRate, leanMass, bmr, ffmi, ffmiBand, ffmiScale } from '../lib/calc.js';
+  import { toInput } from '../lib/num.js';
 
   let { active } = $props();
   let breakdown = $state(false);
@@ -251,7 +252,7 @@
             </div>
             <span class="mtrack" style="--x:{scale.at(ff.value)}"><span class="marker"></span></span>
           </div>
-          <div class="ticks label">{#each scale.edges as n (n)}<span style="left:{scale.at(n) * 100}%">{n}</span>{/each}</div>
+          <div class="ticks label">{#each scale.edges as n (n)}<span style="left:{scale.at(n) * 100}%">{toInput(n, 1, db.settings.lang)}</span>{/each}</div>
           <p class="note">{t('stats.ffmiNote.' + (p.sex === 'female' ? 'female' : 'male'))}</p>
         </div>
       </section>

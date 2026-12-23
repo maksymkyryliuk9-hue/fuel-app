@@ -106,7 +106,9 @@ describe('targets for other bodies', () => {
 describe('FFMI bands', () => {
   it('women have their own, lower scale', () => {
     expect(ffmiBand(17.1, 'male')).toBe('below');
-    expect(ffmiBand(16, 'female')).toBe('average');
+    expect(ffmiBand(14.5, 'female')).toBe('below');
+    expect(ffmiBand(15.4, 'female')).toBe('average'); // the median of young women
+    expect(ffmiBand(18.9, 'female')).toBe('excellent');
     expect(ffmiBand(18, 'male')).toBe('average');
     expect(ffmiBand(40, 'female')).toBe('exceptional');
   });

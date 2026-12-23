@@ -144,12 +144,14 @@ export function ffmi(p) {
   return { value, normalised: value + 6.1 * (1.8 - hm) };
 }
 
-// Where each band ends. Women carry less lean mass for their height: normal ranges in healthy adults are about
-// 16.7 to 19.8 for men and 14.6 to 16.8 for women (Schutz et al., 2002), so the women's scale sits 3 points lower.
+// Where each band ends. Women carry less lean mass for their height, so they have their own scale. Its edges are
+// published values: 14.6 to 16.8 is the range of healthy women at a normal BMI (Kyle et al., Nutrition 2003), and
+// 18.8, 20.9 and 23.9 are the average, one standard deviation above it and the 97.5th percentile of 372 female
+// college athletes (Harty et al., J Sports Sci 2019).
 const BAND_KEYS = ['below', 'average', 'above', 'excellent', 'superior', 'exceptional'];
 const FFMI_EDGES = {
   male: [16, 18, 20, 22, 23, 25, 28],
-  female: [13, 15, 17, 19, 20, 22, 25]
+  female: [13, 14.6, 16.8, 18.8, 20.9, 23.9, 26]
 };
 
 /** The drawn scale: its edges (first and last are only the ends of the picture) and the band between each pair. */
