@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DICTS, translate } from './i18n.js';
+import { DICTS, translate, macroOrder, makeFormat } from './i18n.js';
 
 describe('translations', () => {
   it('Russian covers every English key with the same placeholders', () => {
@@ -17,6 +17,18 @@ describe('translations', () => {
     expect(missing).toEqual([]);
     expect(badVars).toEqual([]);
     expect(Object.keys(DICTS.ru).filter((k) => !(k in DICTS.en))).toEqual([]);
+  });
+
+  it('orders macros the way the summary lines do', () => {
+    for (const lang of ['en', 'ru']) {
+      const line = translate(lang, 'macro.short', { p: 'protein', c: 'carbs', f: 'fat' });
+      expect(line.match(/protein|carbs|fat/g)).toEqual(macroOrder(lang));
+    }
+  });
+
+  it('writes portions without needless zeros', () => {
+    expect([1, 1.5, 1.333].map(makeFormat('en').portion)).toEqual(['1', '1.5', '1.33']);
+    expect(makeFormat('ru').portion(0.25)).toBe('0,25');
   });
 
   it('picks Russian plural forms', () => {

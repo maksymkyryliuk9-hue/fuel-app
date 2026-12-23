@@ -1,37 +1,36 @@
 <script>
-  // Type a food's name and macros; calories follow from the macros.
-  import { t, fmt } from '../../lib/ui.svelte.js';
-  import { macroKcal } from '../../lib/calc.js';
+  // Type a food's name with its calories, its macros, or both. Typed calories win over the macros' sum.
+  import { t } from '../../lib/ui.svelte.js';
+  import { readManual, isEmpty } from '../../lib/manual.js';
+  import { quick, clearQuick } from './quickDraft.svelte.js';
+  import ManualFields from './ManualFields.svelte';
 
   let { log, added } = $props();
-  const int = (n) => fmt().int(n);
-
-  let m = $state({ name: '', p: '', c: '', f: '' });
-  const num = (v) => {
-    const n = parseFloat(String(v).replace(',', '.'));
-    return Number.isFinite(n) && n >= 0 ? n : 0;
-  };
-  const manualKcal = $derived(macroKcal({ p: num(m.p), c: num(m.c), f: num(m.f) }));
+  let root;
+  let restored = $state(!isEmpty(quick.m));
+  const read = $derived(readManual(quick.m));
 
   function addManual() {
-    if (!m.name.trim() || manualKcal <= 0) return;
-    log({ name: m.name.trim(), source: 'manual', base: { kcal: manualKcal, p: num(m.p), c: num(m.c), f: num(m.f) }, baseQty: 1, qty: 1, unit: 'portion' });
+    if (!read.ok) return;
+    log({ name: read.name, source: 'manual', base: { ...read.base }, baseQty: 1, qty: 1, unit: 'portion' });
+    clearQuick();
     added(true);
+  }
+
+  function clear() {
+    clearQuick();
+    restored = false;
+    root.querySelector('input')?.focus();
   }
 </script>
 
-<div class="stack manual">
-  <label class="field"><span class="tiny">{t('add.name')}</span><input data-autofocus type="text" placeholder={t('add.namePh')} bind:value={m.name} /></label>
-  <div class="grid3">
-    <label class="field"><span class="tiny">{t('add.protein')}</span><input type="text" inputmode="decimal" bind:value={m.p} /></label>
-    <label class="field"><span class="tiny">{t('add.carbs')}</span><input type="text" inputmode="decimal" bind:value={m.c} /></label>
-    <label class="field"><span class="tiny">{t('add.fat')}</span><input type="text" inputmode="decimal" bind:value={m.f} /></label>
-  </div>
-  <p class="note">{t('add.kcalAuto', { kcal: int(manualKcal) })}</p>
-  <button class="btn primary glow" disabled={!m.name.trim() || manualKcal <= 0} onclick={addManual}>{t('add.addToLog')}</button>
+<div class="stack" bind:this={root}>
+  {#if restored}
+    <div class="between">
+      <span class="note">{t('add.draftKept')}</span>
+      <button class="chip" onclick={clear}>{t('add.clear')}</button>
+    </div>
+  {/if}
+  <ManualFields bind:m={quick.m} {read} id="quick" autofocus />
+  <button class="btn primary glow" disabled={!read.ok} onclick={addManual}>{t('add.addToLog')}</button>
 </div>
-
-<style>
-  .field { display: flex; flex-direction: column; gap: 6px; }
-  .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; width: 100%; }
-</style>

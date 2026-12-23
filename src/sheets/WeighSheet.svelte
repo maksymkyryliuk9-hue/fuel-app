@@ -5,9 +5,10 @@
   import { untrack } from 'svelte';
   import Sheet from '../components/Sheet.svelte';
   import Icon from '../components/Icon.svelte';
-  import { t, fmt, closeSheet, ui } from '../lib/ui.svelte.js';
+  import { t, fmt, i18n, closeSheet, ui } from '../lib/ui.svelte.js';
   import { db, logWeight } from '../lib/store.svelte.js';
-  import { FIELDS, roundTo } from '../lib/fields.js';
+  import { FIELDS } from '../lib/fields.js';
+  import { parseNum, roundDp, toInput, selectOnFocus } from '../lib/num.js';
   import { maintenance, clamp } from '../lib/calc.js';
   import { fromIso } from '../lib/dates.js';
 
@@ -18,14 +19,13 @@
   const EARLIEST = '2000-01-01';
 
   const entryOn = (d) => db.weights.find((w) => w.date === d);
-  const num = (s) => parseFloat(s.trim().replace(',', '.'));
-  const raw = (v) => v.toFixed(1);
+  const raw = (v) => toInput(v, 1, i18n.lang);
 
   /** What the fields start with on a day: its own entry, or the weight closest before it. */
   function startFor(d) {
     const own = entryOn(d);
     const near = own || db.weights.findLast((w) => w.date < d) || db.weights[0];
-    return { kg: raw(near?.kg ?? db.profile.w), bf: own?.bf != null ? String(own.bf) : '' };
+    return { kg: raw(near?.kg ?? db.profile.w), bf: own?.bf != null ? raw(own.bf) : '' };
   }
 
   const startDate = opts.date && opts.date < ui.today ? opts.date : ui.today;
@@ -34,15 +34,15 @@
   let kgDraft = $state(untrack(() => start.kg));
   let bfDraft = $state(untrack(() => start.bf));
 
-  const kg = $derived(num(kgDraft));
+  const kg = $derived(parseNum(kgDraft));
   const kgValid = $derived(kg >= W.min && kg <= W.max);
-  const value = $derived(kgValid ? roundTo(kg, W.step) : num(start.kg));
-  const bf = $derived(bfDraft.trim() === '' ? null : num(bfDraft));
+  const value = $derived(kgValid ? roundDp(kg, W.dp) : parseNum(start.kg));
+  const bf = $derived(bfDraft.trim() === '' ? null : parseNum(bfDraft));
   const bfValid = $derived(bf === null || (bf >= BF.min && bf <= BF.max));
   const dateValid = $derived(date >= EARLIEST && date <= ui.today);
   const typed = $derived(kgDraft !== start.kg || bfDraft !== start.bf);
 
-  const presets = $derived(W.around.map((d) => clamp(roundTo(num(start.kg) + d, W.step), W.min, W.max)).filter((v, i, a) => a.indexOf(v) === i));
+  const presets = $derived(W.around.map((d) => clamp(roundDp(parseNum(start.kg) + d, W.dp), W.min, W.max)).filter((v, i, a) => a.indexOf(v) === i));
   const replaced = $derived(opts.edit ? date !== startDate && entryOn(date) : typed && entryOn(date));
   const newest = $derived(!db.weights.some((w) => w.date > date && !(opts.edit && w.date === startDate)));
 
@@ -86,12 +86,12 @@
   }
 
   function step(dir) {
-    kgDraft = raw(clamp(roundTo(value + dir * W.bigStep, W.step), W.min, W.max));
+    kgDraft = raw(clamp(roundDp(value + dir * W.bigStep, W.dp), W.min, W.max));
   }
 
   function save() {
     if (!valid) return;
-    logWeight(date, value, bf === null ? null : roundTo(bf, 0.1), opts.edit ? startDate : date);
+    logWeight(date, value, bf === null ? null : roundDp(bf, BF.dp), opts.edit ? startDate : date);
     closeSheet();
   }
   const onEnter = (e) => e.key === 'Enter' && save();
@@ -102,7 +102,7 @@
     <button class="round" aria-label={t('editor.decrease', { what: t('stats.weight') })} onclick={() => step(-1)}><Icon name="minus" size={22} stroke={2.6} /></button>
     <div class="center">
       <label class="sr-only" for="weigh-kg">{t('stats.weight')}, {t(W.unit)}</label>
-      <input id="weigh-kg" data-autofocus type="text" inputmode="decimal" autocomplete="off" bind:value={kgDraft} aria-invalid={!kgValid} aria-describedby="weigh-msg" onfocus={(e) => e.currentTarget.select()} onkeydown={onEnter} class:bad={!kgValid} />
+      <input id="weigh-kg" data-autofocus type="text" inputmode="decimal" autocomplete="off" bind:value={kgDraft} aria-invalid={!kgValid} aria-describedby="weigh-msg" onfocus={selectOnFocus} onkeydown={onEnter} class:bad={!kgValid} />
       <span class="tiny">{t(W.unit)}</span>
     </div>
     <button class="round plus" aria-label={t('editor.increase', { what: t('stats.weight') })} onclick={() => step(1)}><Icon name="plus" size={22} stroke={2.6} /></button>
