@@ -3,10 +3,16 @@
 
 export const NEAT = 225; // non-step baseline movement, kcal/day
 export const STEP_RATE_AT_89KG = 52; // kcal per 1,000 steps at 89 kg (scales with body weight)
-export const LABOUR = 350; // heavy porter work on a work day, kcal
+export const JOBS = { desk: 0, feet: 175, heavy: 350 }; // effort of the job itself on a work day (steps are counted separately), kcal
 export const LIFT = 220; // one high-intensity lifting session, kcal
 export const TEF = 0.9; // total = pre-TEF / 0.9 (10% thermic effect of food)
 export const KCAL_PER_KG = 7700;
+
+// Protein below is in grams for this lean mass (89 kg at 22% body fat) and scales with the person's own.
+export const REF_LEAN = 69.42;
+export const MAX_PROTEIN_SHARE = 0.4; // of target calories
+export const MIN_KCAL = { female: 1200, male: 1500 }; // the lowest target the app sets by itself
+export const ADULT = 18; // no calorie deficits below this age
 
 export const MODES = {
   maint: { deficit: 0, protein: 175, fatShare: 0.249 },
@@ -21,6 +27,7 @@ export const DEFAULT_PROFILE = {
   bf: 22,
   age: 18,
   workDays: 5,
+  job: 'desk',
   lifts: 3,
   workSteps: 12000,
   offSteps: 5000,
@@ -43,13 +50,13 @@ export function stepRate(p) {
   return (STEP_RATE_AT_89KG * p.w) / 89;
 }
 
-/** One day's burn, broken into parts. `work` adds porter labour, `gym` adds a lifting session. */
+/** One day's burn, broken into parts. `work` adds the effort of the job, `gym` adds a lifting session. */
 export function dayBurn(p, { steps, work, gym }) {
   const parts = {
     bmr: bmr(p).avg,
     neat: NEAT,
     steps: (steps / 1000) * stepRate(p),
-    labour: work ? LABOUR : 0,
+    labour: work ? JOBS[p.job] || 0 : 0,
     lift: gym ? LIFT : 0
   };
   const pre = parts.bmr + parts.neat + parts.steps + parts.labour + parts.lift;
@@ -79,13 +86,26 @@ export function maintenance(p) {
   return Math.round(weeklyAverage(p) / 10) * 10;
 }
 
-/** Calorie and macro targets for the chosen mode. */
+/**
+ * Calorie and macro targets for the chosen mode.
+ * `mode` is the mode really in force (under 18 that is always maintenance), `limit` says why the target is not
+ * what the mode asks for ('age', 'min' or null), and `floored` means a further cut would not lower the target.
+ */
 export function targets(p) {
-  const m = MODES[p.mode] || MODES.recomp;
-  const kcal = maintenance(p) - m.deficit + (p.adjust || 0);
-  const protein = m.protein;
-  const fat = Math.round((kcal * m.fatShare) / 9);
-  const carbs = Math.round((kcal - protein * 4 - fat * 9) / 4);
+  const maint = maintenance(p);
+  const minor = p.age < ADULT;
+  const mode = minor ? 'maint' : MODES[p.mode] ? p.mode : 'recomp';
+  const m = MODES[mode];
+  const adjust = minor ? Math.max(0, p.adjust || 0) : p.adjust || 0;
+  const wanted = maint - m.deficit + adjust;
+  const floor = Math.min(maint, MIN_KCAL[p.sex] || MIN_KCAL.male);
+  const kcal = Math.max(wanted, floor);
+
+  const protein = Math.min(Math.round((m.protein * leanMass(p)) / REF_LEAN), Math.floor((kcal * MAX_PROTEIN_SHARE) / 4));
+  // Whole grams only add up to the target exactly when fat leaves a multiple of 4 kcal for the other two.
+  const rest = kcal % 4;
+  const fat = Math.round(((kcal * m.fatShare) / 9 - rest) / 4) * 4 + rest;
+  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
   return {
     kcal,
     protein,
@@ -96,7 +116,10 @@ export function targets(p) {
       carbs: (carbs * 4) / kcal,
       fat: (fat * 9) / kcal
     },
-    weeklyChangeKg: -((m.deficit - (p.adjust || 0)) * 7) / KCAL_PER_KG
+    mode,
+    limit: minor ? 'age' : wanted < floor ? 'min' : null,
+    floored: minor || wanted <= floor,
+    weeklyChangeKg: ((kcal - maint) * 7) / KCAL_PER_KG
   };
 }
 
@@ -121,17 +144,27 @@ export function ffmi(p) {
   return { value, normalised: value + 6.1 * (1.8 - hm) };
 }
 
-export const FFMI_BANDS = [
-  { max: 18, key: 'below' },
-  { max: 20, key: 'average' },
-  { max: 22, key: 'above' },
-  { max: 23, key: 'excellent' },
-  { max: 25, key: 'superior' },
-  { max: Infinity, key: 'exceptional' }
-];
+// Where each band ends. Women carry less lean mass for their height: normal ranges in healthy adults are about
+// 16.7 to 19.8 for men and 14.6 to 16.8 for women (Schutz et al., 2002), so the women's scale sits 3 points lower.
+const BAND_KEYS = ['below', 'average', 'above', 'excellent', 'superior', 'exceptional'];
+const FFMI_EDGES = {
+  male: [16, 18, 20, 22, 23, 25, 28],
+  female: [13, 15, 17, 19, 20, 22, 25]
+};
 
-export function ffmiBand(value) {
-  return FFMI_BANDS.find((b) => value < b.max).key;
+/** The drawn scale: its edges (first and last are only the ends of the picture) and the band between each pair. */
+export function ffmiScale(sex) {
+  const edges = FFMI_EDGES[sex] || FFMI_EDGES.male;
+  const min = edges[0];
+  const max = edges[edges.length - 1];
+  const at = (v) => clamp((v - min) / (max - min), 0, 1);
+  return { edges, at, bands: BAND_KEYS.map((key, i) => ({ key, from: at(edges[i]), to: at(edges[i + 1]) })) };
+}
+
+export function ffmiBand(value, sex) {
+  const inner = (FFMI_EDGES[sex] || FFMI_EDGES.male).slice(1, -1);
+  const i = inner.findIndex((max) => value < max);
+  return BAND_KEYS[i < 0 ? BAND_KEYS.length - 1 : i];
 }
 
 export function macroKcal({ p, c, f }) {

@@ -132,3 +132,18 @@ it('a product removed from the food memory can be restored, and is learned again
   s.addItem('2026-12-20', skyr);
   expect(memory()).toMatchObject([{ code: '1', count: 1 }]);
 });
+
+describe('job type in stored data', () => {
+  it('a profile saved before the choice existed keeps its numbers', () => {
+    expect(s.normalise({ v: 1, profile: { w: 80 } }).profile.job).toBe('heavy');
+    expect(s.normalise({ v: 1, profile: { w: 80, job: 'feet' } }).profile.job).toBe('feet');
+    expect(s.normalise({ v: 1, profile: { w: 80, job: 'nonsense' } }).profile.job).toBe('heavy');
+  });
+
+  it('new users start with a desk job, and a change is logged', () => {
+    expect(s.db.profile.job).toBe('desk');
+    s.finishSetup();
+    s.setProfileField('job', 'feet');
+    expect(s.db.changes.at(-1)).toMatchObject({ kind: 'field', field: 'job', from: 'desk', to: 'feet' });
+  });
+});

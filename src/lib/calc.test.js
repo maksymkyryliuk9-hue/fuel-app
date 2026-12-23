@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_PROFILE, bmr, dayTypes, weeklyAverage, maintenance, targets, ffmi, leanMass, checkIn } from './calc.js';
+import { DEFAULT_PROFILE, bmr, dayTypes, weeklyAverage, maintenance, targets, ffmi, ffmiBand, ffmiScale, leanMass, checkIn, macroKcal, MODES } from './calc.js';
 
-const p = { ...DEFAULT_PROFILE };
+const p = { ...DEFAULT_PROFILE, job: 'heavy' }; // the reference table describes someone with a heavy job
 
 describe('reference baseline (89 kg, 181 cm, 22% BF, 18 y)', () => {
   it('lean mass and BMR', () => {
@@ -38,6 +38,86 @@ describe('reference baseline (89 kg, 181 cm, 22% BF, 18 y)', () => {
 
   it('FFMI', () => {
     expect(ffmi(p).value).toBeCloseTo(21.19, 2);
+  });
+});
+
+describe('job type', () => {
+  it('adds effort on work days only, and nothing for a desk job', () => {
+    expect(DEFAULT_PROFILE.job).toBe('desk');
+    const work = (job) => dayTypes({ ...p, job }).work.parts.labour;
+    expect([work('desk'), work('feet'), work('heavy')]).toEqual([0, 175, 350]);
+    expect(dayTypes(p).off.parts.labour).toBe(0);
+    expect(maintenance({ ...p, job: 'desk' })).toBeLessThan(maintenance({ ...p, job: 'feet' }));
+  });
+});
+
+describe('targets for other bodies', () => {
+  const small = { ...p, job: 'desk', sex: 'female', h: 160, w: 50, bf: 24, age: 30, workSteps: 5000, lifts: 0 };
+
+  it('protein follows lean mass and stays within 40% of the calories', () => {
+    expect(targets({ ...small, mode: 'recomp' }).protein).toBe(Math.round((180 * 38) / 69.42));
+    const lean = targets({ ...p, job: 'desk', w: 200, bf: 5, age: 90, workDays: 0, lifts: 0, offSteps: 0, mode: 'cut' });
+    expect(lean.protein * 4).toBeLessThanOrEqual(lean.kcal * 0.4);
+  });
+
+  it('macros add up to the target and carbs are never negative', () => {
+    for (const sex of ['male', 'female'])
+      for (const w of [40, 58, 89, 137.5, 300])
+        for (const bf of [5, 22, 41.5, 65])
+          for (const mode of Object.keys(MODES))
+            for (const adjust of [0, -150, 200, -2000]) {
+              const r = targets({ ...p, sex, w, bf, mode, adjust });
+              expect(r.carbs).toBeGreaterThanOrEqual(0);
+              expect(macroKcal({ p: r.protein, c: r.carbs, f: r.fat })).toBe(r.kcal);
+            }
+  });
+
+  it('never goes below the minimum, also after a check-in change', () => {
+    const cut = targets({ ...small, mode: 'cut', adjust: -400 });
+    expect(cut.kcal).toBe(1200);
+    expect(cut.limit).toBe('min');
+    expect(cut.floored).toBe(true);
+    expect(cut.weeklyChangeKg).toBeCloseTo(((1200 - maintenance(small)) * 7) / 7700, 6);
+    expect(targets({ ...p, mode: 'cut', adjust: -5000 }).kcal).toBe(1500);
+  });
+
+  it('does not raise the target above maintenance to reach the minimum', () => {
+    const tiny = { ...small, w: 40, h: 140, bf: 35, age: 88, workDays: 0, offSteps: 0, mode: 'cut' };
+    expect(maintenance(tiny)).toBeLessThan(1200);
+    const r = targets(tiny);
+    expect(r.kcal).toBe(maintenance(tiny));
+    expect(r.weeklyChangeKg).toBe(0);
+  });
+
+  it('a target exactly at the minimum cannot be cut further but is what the plan asked for', () => {
+    const r = targets({ ...p, mode: 'maint', adjust: 1500 - maintenance(p) });
+    expect([r.kcal, r.limit, r.floored]).toEqual([1500, null, true]);
+    expect(targets(p).floored).toBe(false);
+  });
+
+  it('under 18 there is no deficit', () => {
+    const r = targets({ ...p, age: 17, mode: 'cut', adjust: -150 });
+    expect(r.kcal).toBe(maintenance({ ...p, age: 17 }));
+    expect([r.mode, r.limit, r.floored, r.weeklyChangeKg]).toEqual(['maint', 'age', true, 0]);
+    expect(targets({ ...p, age: 18, mode: 'cut' }).mode).toBe('cut');
+  });
+});
+
+describe('FFMI bands', () => {
+  it('women have their own, lower scale', () => {
+    expect(ffmiBand(17.1, 'male')).toBe('below');
+    expect(ffmiBand(16, 'female')).toBe('average');
+    expect(ffmiBand(18, 'male')).toBe('average');
+    expect(ffmiBand(40, 'female')).toBe('exceptional');
+  });
+
+  it('bands are drawn to scale, end to end', () => {
+    const s = ffmiScale('male');
+    expect(s.at(22)).toBe(0.5);
+    expect(s.at(99)).toBe(1);
+    expect(s.bands[0].from).toBe(0);
+    expect(s.bands.at(-1).to).toBe(1);
+    s.bands.slice(1).forEach((b, i) => expect(b.from).toBe(s.bands[i].to));
   });
 });
 
