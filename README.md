@@ -31,7 +31,7 @@ Use **Settings → Data → Export backup** before changing phones. Storage is b
 
 Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `BarcodeDetector` where it exists, otherwise a self-hosted WebAssembly ZXing decoder (~1 MB, loaded only when the barcode view opens). If the camera is unavailable you can snap a photo of the barcode or type its digits.
 - `api/usage.js`: owner-only daily scan counts and token totals per model (`GET /api/usage?days=30` with the `x-access-code` header), for working out what a scan costs.
-- `api/health.js`: configuration check (yes/no only, never values), including which rate limiter is active and whether the server is open to the public.
+- `api/health.js`: configuration check (yes/no only, never values), including which rate limiter is configured, whether the shared limits work right now (`sharedLimitsWorking`), and whether the server is open to the public.
 
 ### Limits and access
 
@@ -39,7 +39,7 @@ Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/
 
 No access code or API key is needed in the app: it uses the server's `ANTHROPIC_API_KEY` from Vercel, and anyone with the app can scan, within the limits.
 
-- **With Upstash Redis connected**, limits are shared across all server instances.
+- **With Upstash Redis connected**, limits and usage totals are shared across all server instances and survive restarts. If Redis is unreachable or its monthly quota runs out, each instance keeps limiting on its own until Redis is back.
 - **Without it**, limits only apply per server instance, so they are looser in practice. Keep a spend limit in the Anthropic Console as the backstop.
 - Set a monthly spend limit in the Anthropic Console as the last line of defence.
 

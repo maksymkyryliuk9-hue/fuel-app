@@ -145,7 +145,7 @@ describe('access code as owner bypass', () => {
     await createHandler(client)(scan(), res);
     expect(res.code).toBe(200);
     const hres = mockRes();
-    health({ headers: {} }, hres);
+    await health({ headers: {} }, hres);
     expect(hres.body).toMatchObject({ rateLimiter: 'memory', publicAccess: true });
   });
 
@@ -170,7 +170,7 @@ describe('access code as owner bypass', () => {
     expect(seen[0].cmds[2][1]).not.toContain('203.0.113'); // IPs are hashed
     expect(seen.some((s) => s.cmds.some((c) => c[0] === 'HINCRBY' && c[2] === 'claude-opus-5-5:in' && c[3] === 1500))).toBe(true);
     const hres = mockRes();
-    health({ headers: {} }, hres);
+    await health({ headers: {} }, hres);
     expect(hres.body).toMatchObject({ rateLimiter: 'upstash', publicAccess: true });
   });
 
@@ -209,7 +209,7 @@ describe('access code as owner bypass', () => {
     err.mockRestore();
   });
 
-  it('fails open if the limiter is down', async () => {
+  it('keeps scanning if the shared limiter is down', async () => {
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.test';
     process.env.UPSTASH_REDIS_REST_TOKEN = 't';
     vi.stubGlobal('fetch', async () => new Response('nope', { status: 500 }));
