@@ -15,6 +15,7 @@
   import SavedMealsSheet from './sheets/SavedMealsSheet.svelte';
   import ImportSheet from './sheets/ImportSheet.svelte';
   import DataBanner from './components/DataBanner.svelte';
+  import SetupSheet from './sheets/SetupSheet.svelte';
   import { db } from './lib/store.svelte.js';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
@@ -73,6 +74,8 @@
   <SavedMealsSheet opts={ui.sheet} />
 {:else if ui.sheet?.kind === 'import'}
   <ImportSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'setup'}
+  <SetupSheet />
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->

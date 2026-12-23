@@ -37,6 +37,12 @@ describe('targets by day', () => {
   });
 });
 
+it('an unfinished setup is kept with the data, and older data loads without one', () => {
+  const setup = { draft: { page: 1, w: '70' }, hidden: true };
+  expect(s.normalise({ v: 1, setup }).setup).toEqual(setup);
+  expect(s.normalise({ v: 1 }).setup).toBe(null);
+});
+
 it('a removed food can be put back in its place', () => {
   const ids = ['a', 'b', 'c'].map((name) => s.addItem('2026-12-20', { name, meal: 'lunch', time: '12:00' }));
   const gone = s.removeItem('2026-12-20', ids[1]);
@@ -135,9 +141,10 @@ it('a product removed from the food memory can be restored, and is learned again
 
 describe('job type in stored data', () => {
   it('a profile saved before the choice existed keeps its numbers', () => {
-    expect(s.normalise({ v: 1, profile: { w: 80 } }).profile.job).toBe('heavy');
+    expect(s.normalise({ v: 1, setupDone: true, profile: { w: 80 } }).profile.job).toBe('heavy');
     expect(s.normalise({ v: 1, profile: { w: 80, job: 'feet' } }).profile.job).toBe('feet');
-    expect(s.normalise({ v: 1, profile: { w: 80, job: 'nonsense' } }).profile.job).toBe('heavy');
+    expect(s.normalise({ v: 1, setupDone: true, profile: { w: 80, job: 'nonsense' } }).profile.job).toBe('heavy');
+    expect(s.normalise({ v: 1, profile: {} }).profile.job).toBe('desk'); // opened once, never used
   });
 
   it('new users start with a desk job, and a change is logged', () => {

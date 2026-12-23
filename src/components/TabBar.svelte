@@ -9,12 +9,17 @@
     { k: 'settings', icon: 'sliders' }
   ];
   const idx = $derived(TABS.findIndex((x) => x.k === ui.tab));
+
+  function open(k) {
+    if (k === 'fuel' && ui.tab === 'fuel') ui.date = ui.today; // tapping Fuel again leaves a past day
+    ui.tab = k;
+  }
 </script>
 
 <nav aria-label={t('nav.main')} class:away={!!ui.sheet} inert={!!ui.sheet}>
   <span class="pill" style="transform: translateX({idx * 100}%)"></span>
   {#each TABS as tab (tab.k)}
-    <button aria-current={ui.tab === tab.k ? 'page' : undefined} class:on={ui.tab === tab.k} onclick={() => (ui.tab = tab.k)}>
+    <button aria-current={ui.tab === tab.k ? 'page' : undefined} class:on={ui.tab === tab.k} onclick={() => open(tab.k)}>
       <Icon name={tab.icon} size={22} stroke={2} />
       <span>{t('tab.' + tab.k)}</span>
     </button>

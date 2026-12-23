@@ -94,6 +94,7 @@ function fresh() {
     recent: [],
     memoryHidden: { products: [], notes: [], clearedAt: 0 },
     saved: [],
+    setup: null, // first-run setup in progress: { draft, hidden }
     setupDone: false
   };
 }
@@ -103,8 +104,10 @@ function readState(data) {
   if (!data || typeof data !== 'object' || data.v !== 1) return null;
   const base = fresh();
   const { data: clean, skipped } = cleanData(data, base);
-  // Before the job could be chosen, every work day counted as heavy work. Keep those people's numbers as they were.
-  if (!(JOBS[data.profile?.job] >= 0)) clean.profile.job = 'heavy';
+  // Someone who already changed their numbers has set the app up, even if they never closed the setup card.
+  const setupDone = !!data.setupDone || data.changes?.length > 1;
+  // Before the job could be chosen, every work day counted as heavy work. Keep the numbers of people who use the app.
+  if (!Object.hasOwn(JOBS, data.profile?.job ?? '')) clean.profile.job = setupDone || Object.keys(clean.days).length ? 'heavy' : base.profile.job;
   if (!clean.changes.length) clean.changes = [{ ...base.changes[0], kcal: maintenance(clean.profile) }];
   if (!clean.targetLog.length) clean.targetLog = [targetEntry('', clean.profile)];
   return {
@@ -113,8 +116,8 @@ function readState(data) {
       v: 1,
       ...clean,
       adjustedOn: isDay(data.adjustedOn) ? data.adjustedOn : clean.changes.findLast((c) => c.kind === 'adjust' || c.kind === 'adjustReset')?.date || '',
-      // Someone who already changed their numbers has set the app up, even if they never closed the setup card.
-      setupDone: !!data.setupDone || data.changes?.length > 1
+      setup: data.setup && typeof data.setup === 'object' && !Array.isArray(data.setup) ? data.setup : null,
+      setupDone
     }
   };
 }
