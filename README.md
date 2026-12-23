@@ -11,7 +11,7 @@ A home-screen web app for iPhone and Android: calories and macros, body stats an
 | **Trends** | Weight, body fat and calories over 7D–1Y, weigh-in logging, the two-week calibration check-in (±150–200 kcal), and a log of plan changes. |
 | **Settings** | Text size, body font, wide or condensed titles, label font, motion (auto/full/reduced), language, backup export/import, access code. |
 
-Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor and Katch-McArdle; steps at 52 kcal/1,000 (scaled by weight); porter work 350 kcal; lifting 220 kcal; total ÷ 0.9 for digestion. `src/lib/calc.test.js` checks every number in the reference tables.
+Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor and Katch-McArdle; steps at 52 kcal/1,000 (scaled by weight); job effort on work days 0 (desk), 175 (on feet) or 350 kcal (heavy); lifting 220 kcal; total ÷ 0.9 for digestion. `src/lib/calc.test.js` checks every number in the reference tables.
 
 ## Data and privacy
 

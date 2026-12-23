@@ -43,3 +43,18 @@ it('a removed food can be put back in its place', () => {
   s.restoreItem(gone);
   expect(s.dayItems('2026-12-20').map((i) => i.name)).toEqual(['a', 'b', 'c']);
 });
+
+describe('job type in stored data', () => {
+  it('a profile saved before the choice existed keeps its numbers', () => {
+    expect(s.normalise({ v: 1, profile: { w: 80 } }).profile.job).toBe('heavy');
+    expect(s.normalise({ v: 1, profile: { w: 80, job: 'feet' } }).profile.job).toBe('feet');
+    expect(s.normalise({ v: 1, profile: { w: 80, job: 'nonsense' } }).profile.job).toBe('heavy');
+  });
+
+  it('new users start with a desk job, and a change is logged', () => {
+    expect(s.db.profile.job).toBe('desk');
+    s.finishSetup();
+    s.setProfileField('job', 'feet');
+    expect(s.db.changes.at(-1)).toMatchObject({ kind: 'field', field: 'job', from: 'desk', to: 'feet' });
+  });
+});

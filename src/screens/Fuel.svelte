@@ -124,7 +124,7 @@
         <div class="cal-nums">
           <span class="tiny">{t('fuel.eaten')}</span>
           <span class="num-xl eaten"><CountUp value={tot.kcal} format={int} countIn /></span>
-          <span class="of">{t('fuel.ofTarget', { target: int(tg.kcal), mode: t('stats.modeName.' + db.profile.mode) })}</span>
+          <span class="of">{t('fuel.ofTarget', { target: int(tg.kcal), mode: t('stats.modeName.' + (tg.mode || db.profile.mode)) })}</span>
         </div>
       </div>
       <div class="track" use:reveal><div class="fill" style="--v:{clamp(pct, 0, 1)}; background: {pct > 1.05 ? 'var(--warn)' : 'var(--accent)'}"></div></div>

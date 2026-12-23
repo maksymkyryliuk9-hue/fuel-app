@@ -1,6 +1,6 @@
 // App state, persisted on the device. The storage adapter is swappable so a sync backend
 // (e.g. Supabase) can replace or mirror `localAdapter` later without touching the UI.
-import { DEFAULT_PROFILE, maintenance, targets } from './calc.js';
+import { DEFAULT_PROFILE, JOBS, maintenance, targets } from './calc.js';
 import { iso, nowHM } from './dates.js';
 import { templateOf } from './meals.js';
 
@@ -44,8 +44,8 @@ export const DEFAULT_SETTINGS = {
 };
 
 function targetEntry(date, profile) {
-  const { kcal, protein, carbs, fat } = targets(profile);
-  return { date, kcal, protein, carbs, fat };
+  const { kcal, protein, carbs, fat, mode } = targets(profile);
+  return { date, kcal, protein, carbs, fat, mode };
 }
 
 function fresh() {
@@ -70,6 +70,8 @@ export function normalise(data) {
   if (!data || typeof data !== 'object' || data.v !== 1) return null;
   const base = fresh();
   const profile = { ...base.profile, ...(data.profile || {}) };
+  // Before the job could be chosen, every work day counted as heavy work. Keep those people's numbers as they were.
+  if (!(JOBS[data.profile?.job] >= 0)) profile.job = 'heavy';
   const changes = Array.isArray(data.changes) ? data.changes : base.changes;
   return {
     v: 1,
