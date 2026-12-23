@@ -2,12 +2,13 @@
   import Screen from '../components/Screen.svelte';
   import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
-  import { db, exportBackup, importBackup, eraseAll, forgetMemory, clearMemory, VERSION } from '../lib/store.svelte.js';
-  import { t, fmt, toast, osReducedMotion, openSheet } from '../lib/ui.svelte.js';
+  import { db, health, readBackup, eraseAll, forgetMemory, clearMemory, VERSION } from '../lib/store.svelte.js';
+  import { t, fmt, toast, osReducedMotion, openSheet, unitLabel } from '../lib/ui.svelte.js';
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
-  import { iso } from '../lib/dates.js';
-  import { isNative, shareText } from '../lib/native.js';
+  import { isNative } from '../lib/native.js';
+  import { validAccessCode } from '../lib/validate.js';
+  import { saveBackupFile, saveOldData } from '../lib/backup.js';
 
   let { active } = $props();
   const s = $derived(db.settings);
@@ -20,36 +21,24 @@
   ];
   const SIZES = ['S', 'M', 'L', 'XL'];
 
-  async function doExport() {
-    const text = exportBackup();
-    const name = `fuel-backup-${iso()}.json`;
-    if (isNative()) {
-      await shareText(name, text).catch(() => toast(t('settings.exportFail')));
-      return;
-    }
-    const file = new File([text], name, { type: 'application/json' });
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: name });
-        return;
-      } catch (e) {
-        if (e?.name === 'AbortError') return;
-      }
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(file);
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  }
-
   let fileInput;
   async function doImport(e) {
-    const f = e.currentTarget.files?.[0];
+    const input = e.currentTarget; // the event forgets it after the await
+    const f = input.files?.[0];
     if (!f) return;
-    const ok = importBackup(await f.text());
-    toast(ok ? t('settings.importDone') : t('settings.importFail'));
-    e.currentTarget.value = '';
+    const backup = readBackup(await f.text().catch(() => ''));
+    input.value = ''; // so that picking the same file again counts as a change
+    const message = { invalid: 'settings.importFail', newer: 'settings.importNewer', empty: 'settings.importEmpty', damaged: 'settings.importDamaged' }[backup.error];
+    if (message) toast(t(message));
+    else openSheet('import', { backup });
+  }
+
+  // The code travels in a request header, where e.g. Cyrillic letters make every request fail.
+  let code = $derived(s.accessCode);
+  const codeBad = $derived(!validAccessCode(code));
+  function setCode(value) {
+    if (validAccessCode(value)) db.settings.accessCode = value.trim();
+    code = value;
   }
 
   const memory = $derived(buildMemory(db.days, db.memoryHidden));
@@ -60,6 +49,11 @@
     if (!confirm(t('memory.clearConfirm'))) return;
     clearMemory();
     toast(t('memory.cleared'));
+  }
+
+  function doForget(kind, entry, name) {
+    const undo = forgetMemory(kind, entry);
+    toast(t('memory.forgot', { name }), { undo });
   }
 
   function doErase() {
@@ -137,19 +131,25 @@
   <section class="card rise" style="--i:6" aria-label={t('settings.data')}>
     <div class="card-body">
       <p class="note">{t('settings.storageNote')}</p>
-      <div class="grid2">
-        <button class="btn small" onclick={doExport}><Icon name="download" size={16} />{t('settings.export')}</button>
+      <div class="files">
+        <button class="btn small" onclick={saveBackupFile}><Icon name="download" size={16} />{t('settings.export')}</button>
         <button class="btn small" onclick={() => fileInput.click()}><Icon name="upload" size={16} />{t('settings.import')}</button>
       </div>
       <input bind:this={fileInput} type="file" accept="application/json,.json" class="sr-only" tabindex="-1" aria-hidden="true" onchange={doImport} />
-      {#if !isNative()}
-        <label class="field">
-          <span class="label h">{t('settings.accessCode')}</span>
-          <input type="password" autocomplete="off" bind:value={db.settings.accessCode} />
-          <span class="note">{t('settings.accessCodeHelp')}</span>
-        </label>
+      {#if health.kept}
+        <button class="btn small" onclick={saveOldData}><Icon name="download" size={16} />{t('health.saveOld')}</button>
       {/if}
       <button class="btn small danger" onclick={doErase}>{t('settings.reset')}</button>
+      {#if !isNative()}
+        <details class="owner">
+          <summary>{t('settings.owner')}<Icon name="chevD" size={18} /></summary>
+          <label class="field">
+            <span class="label h">{t('settings.accessCode')}</span>
+            <input type="password" autocomplete="off" bind:value={() => code, setCode} aria-invalid={codeBad} aria-describedby="code-help" />
+            <span class="note" class:bad={codeBad} id="code-help" aria-live="polite">{t(codeBad ? 'settings.accessCodeBad' : 'settings.accessCodeHelp')}</span>
+          </label>
+        </details>
+      {/if}
     </div>
   </section>
 
@@ -170,7 +170,7 @@
                 {#if c.note}<span class="note">{c.note}</span>{/if}
                 {#if c.portion}<span class="note">{t('memory.portion', { x: fmt().one(c.portion) })}</span>{/if}
               </span>
-              <button class="forget" aria-label={t('memory.forget', { name: c.title })} onclick={() => forgetMemory('notes', c.id)}><Icon name="close" size={16} /></button>
+              <button class="forget" aria-label={t('memory.forget', { name: c.title })} onclick={() => doForget('notes', c, c.title)}><Icon name="close" size={16} /></button>
             </li>
           {/each}
         </ul>
@@ -182,9 +182,9 @@
             <li>
               <span class="optt">
                 <span class="mname">{u.name}</span>
-                <span class="note">{[t('memory.picked', { n: u.count }), u.typical ? `~${fmt().int(u.typical)} ${u.unit}` : '', u.store].filter(Boolean).join(' · ')}</span>
+                <span class="note">{[t('memory.picked', { n: u.count }), u.typical ? `~${fmt().int(u.typical)} ${unitLabel(u.unit)}` : '', u.store].filter(Boolean).join(' · ')}</span>
               </span>
-              <button class="forget" aria-label={t('memory.forget', { name: u.name })} onclick={() => forgetMemory('products', u.code)}><Icon name="close" size={16} /></button>
+              <button class="forget" aria-label={t('memory.forget', { name: u.name })} onclick={() => doForget('products', u, u.name)}><Icon name="close" size={16} /></button>
             </li>
           {/each}
         </ul>
@@ -204,7 +204,7 @@
   </button>
 
   <h2 class="section rise" style="--i:8"><span class="num">06</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
-  <div class="grid3 rise" style="--i:8">
+  <div class="next rise" style="--i:8">
     {#each ['accent', 'units', 'sync'] as k (k)}
       <div class="dashed soon"><span class="label h">{t('settings.next.' + k)}</span><span class="note">{t('settings.next.' + k + 'Sub')}</span></div>
     {/each}
@@ -229,11 +229,20 @@
   .check { color: var(--accent); display: inline-flex; }
   .pick { min-height: 68px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; transition: border-color 0.3s; }
   .pick[aria-pressed='true'] { border-color: var(--accent); }
-  .pick-big { font-size: 1.25em; text-transform: uppercase; line-height: 1; }
+  .files { display: flex; flex-wrap: wrap; gap: 10px; }
+  .files .btn { flex: 1 1 auto; }
+  .pick-big { font-size: min(1.25em, 5vw); text-transform: uppercase; line-height: 1; }
   .small { min-height: 48px; font-size: 0.8125em; padding: 0 12px; }
   .danger { color: var(--warn-text); border-color: var(--warn-a50); }
   .field { display: flex; flex-direction: column; gap: 6px; }
   .field input { min-height: 48px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--bg); padding: 0 14px; font-size: 1em; }
+  .bad { color: var(--warn-text); }
+  .owner summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; font-size: 0.875em; font-weight: 700; color: var(--muted); }
+  .owner summary::-webkit-details-marker { display: none; }
+  .owner[open] summary :global(.icon) { transform: rotate(180deg); }
+  /* Each tile is as wide as its words need; a long one moves to its own row. */
+  .next { display: flex; flex-wrap: wrap; gap: 10px; }
+  .next .soon { flex: 1 1 28%; min-width: max-content; }
   .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }
   .soon .h { font-size: 0.9375em; color: var(--text); }
   .ver { text-align: center; }

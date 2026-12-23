@@ -11,15 +11,34 @@ const median = (xs) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+/** A list of removed entries as key -> time of removal. */
+function hiddenTimes(list) {
+  return new Map((list || []).map((x) => (typeof x === 'string' ? [x, Infinity] : [x.key, x.at])));
+}
+
+const correctionKey = (title, portion, note) => JSON.stringify([(title || '').trim().toLowerCase(), portion, note]);
+
+/**
+ * What identifies a correction, so that every copy of a meal counts as one. Repeats and saved meals copy the
+ * portion but not the note, so a correction with both also covers its copies without the note.
+ */
+export function correctionKeys(c) {
+  const own = correctionKey(c.title, c.portion, c.note);
+  return c.note && c.portion ? [own, correctionKey(c.title, c.portion, '')] : [own];
+}
+
 /**
  * days: { 'YYYY-MM-DD': [item, ...] } from the log.
- * hidden: { products: [code], notes: [itemId] } the user removed in Settings, and clearedAt (ms), when they last
- * cleared the memory: items logged up to then are skipped. Items from before `at` was recorded count as older.
+ * hidden: what the user removed in Settings. products and notes are lists of { key, at }: a product code or a
+ * correction (see correctionKeys), and when it was removed (ms). clearedAt is when they last cleared everything.
+ * Items logged up to that time are skipped, later ones are learned again. Items without `at` count as older.
+ * A plain string instead of { key, at } has no time and stays hidden.
  * Returns { usual, corrections }, best first.
  */
 export function buildMemory(days, hidden = {}, today = new Date()) {
-  const hideP = new Set(hidden.products || []);
-  const hideN = new Set(hidden.notes || []);
+  const hideP = hiddenTimes(hidden.products);
+  const hideN = hiddenTimes(hidden.notes);
+  const isHidden = (times, key, it) => times.has(key) && (it.at || 0) <= times.get(key);
   const clearedAt = hidden.clearedAt || 0;
   const now = today.getTime();
   const byCode = new Map();
@@ -30,7 +49,7 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
     const ageDays = Math.max(0, (now - Date.parse(date)) / DAY) || 0;
     for (const it of items) {
       if (!it || (clearedAt && (it.at || 0) <= clearedAt)) continue;
-      if ((it.source === 'catalogue' || it.source === 'barcode') && it.product?.code && !hideP.has(it.product.code)) {
+      if ((it.source === 'catalogue' || it.source === 'barcode') && it.product?.code && !isHidden(hideP, it.product.code, it)) {
         const p = it.product;
         let u = byCode.get(p.code);
         if (!u) {
@@ -46,10 +65,11 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
           if (it.store) u.store = it.store;
         }
       }
-      if (it.source === 'photo' && !hideN.has(it.id)) {
+      if (it.source === 'photo' && !hideN.has(it.id)) { // older versions removed corrections by item ID
         const portion = Number.isFinite(it.qty) && Math.abs(it.qty - 1) > 0.01 ? it.qty : null;
         if (it.clarify || portion) {
-          corrections.push({ id: it.id, date, title: it.name, guess: it.guess || '', note: it.clarify || '', portion });
+          const c = { id: it.id, date, title: it.name, guess: it.guess || '', note: it.clarify || '', portion };
+          if (!correctionKeys(c).some((k) => isHidden(hideN, k, it))) corrections.push(c);
         }
       }
     }
@@ -61,7 +81,15 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
     .slice(0, MAX_USUAL);
 
   corrections.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  return { usual, corrections: corrections.slice(0, MAX_CORRECTIONS) };
+  // One line per correction: with its note where there is one, and dated by the newest copy.
+  const unique = new Map();
+  const withNote = new Map(corrections.filter((c) => c.note && c.portion).reverse().map((c) => [correctionKeys(c)[1], c]));
+  for (const c of corrections) {
+    const full = c.note ? c : withNote.get(correctionKeys(c)[0]) || c;
+    const key = correctionKeys(full)[0];
+    if (!unique.has(key)) unique.set(key, { ...full, date: c.date });
+  }
+  return { usual, corrections: [...unique.values()].slice(0, MAX_CORRECTIONS) };
 }
 
 /** The compact form sent to the server with a scan. */

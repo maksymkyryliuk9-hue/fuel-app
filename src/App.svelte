@@ -11,6 +11,9 @@
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
   import PolicySheet from './sheets/PolicySheet.svelte';
   import SaveMealSheet from './sheets/SaveMealSheet.svelte';
+  import SavedMealsSheet from './sheets/SavedMealsSheet.svelte';
+  import ImportSheet from './sheets/ImportSheet.svelte';
+  import DataBanner from './components/DataBanner.svelte';
   import { db } from './lib/store.svelte.js';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
@@ -42,6 +45,7 @@
 </script>
 
 <div class="app" inert={!!ui.sheet}>
+  <DataBanner />
   <Fuel active={ui.tab === 'fuel'} />
   <Stats active={ui.tab === 'stats'} />
   <Trends active={ui.tab === 'trends'} />
@@ -62,6 +66,10 @@
   <PolicySheet />
 {:else if ui.sheet?.kind === 'saveMeal'}
   <SaveMealSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'savedMeals'}
+  <SavedMealsSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'import'}
+  <ImportSheet opts={ui.sheet} />
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->
