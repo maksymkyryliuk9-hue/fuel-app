@@ -234,6 +234,30 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   results.mutations_modeChange = await report();
 
   await page.screenshot({ path: `${OUT}/07-stats-burn.png`, fullPage: true });
+  // --- a target of your own ---
+  const target = page.getByRole('dialog', { name: 'Your own target' });
+  await page.getByRole('button', { name: 'Set your own target' }).click();
+  await page.waitForTimeout(600);
+  await target.getByRole('button', { name: 'Surplus', exact: true }).click();
+  await target.getByRole('button', { name: '100', exact: true }).click();
+  check('100 kcal surplus is maingaining', (await target.innerText()).toLowerCase().includes('maingaining'));
+  await page.screenshot({ path: `${OUT}/07b-target-surplus.png` });
+  await target.getByRole('button', { name: 'Deficit', exact: true }).click();
+  await target.getByRole('textbox', { name: /^Deficit/ }).fill('700');
+  check('over 20% is an aggressive cut', (await target.innerText()).toLowerCase().includes('aggressive cut'));
+  await target.getByRole('textbox', { name: 'Protein' }).fill('900');
+  check('macros over the target cannot be saved', await target.getByRole('button', { name: 'Save' }).isDisabled());
+  await target.getByRole('textbox', { name: 'Protein' }).fill('190');
+  await target.getByRole('textbox', { name: 'Fat' }).fill('60');
+  results.smallTargetSheet = await smallInDialog();
+  await page.screenshot({ path: `${OUT}/07c-target-deficit.png` });
+  await target.getByRole('button', { name: 'Save' }).click();
+  await page.waitForTimeout(1200);
+  const custom = await page.evaluate(() => JSON.parse(localStorage.getItem('fuel.v1')).profile);
+  check('own target saved', custom.mode === 'custom' && custom.custom.delta === -700 && custom.custom.protein === 190 && custom.custom.fat === 60, JSON.stringify(custom));
+  await page.getByRole('button', { name: 'Edit your own target' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/07d-target-bar.png` });
+  await page.getByRole('button', { name: '−500' }).click();
   await page.getByRole('button', { name: 'Show day breakdown' }).click();
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${OUT}/08-stats-burn-open.png`, fullPage: true });
@@ -241,6 +265,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   // --- editor: typing, validation, discard, save ---
   await page.getByRole('tab', { name: 'Body & FFMI' }).click();
   await page.waitForTimeout(1400);
+  check('FFMI rating on the scale', (await page.locator('.scale .band').innerText()).toLowerCase() === 'above average');
   await page.screenshot({ path: `${OUT}/09-stats-body.png`, fullPage: true });
   await page.getByRole('button', { name: 'Edit: Weight' }).click();
   await page.waitForTimeout(500);

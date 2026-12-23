@@ -1,8 +1,9 @@
 // Checks stored data and backups entry by entry, so one damaged food or number can't break a screen.
 // Broken entries are left out and counted. Fields this version doesn't know are kept as they are.
-import { DEFAULT_PROFILE, MODES, clamp } from './calc.js';
+import { DEFAULT_PROFILE, MACROS, MAX_CUSTOM_DELTA, clamp, isMode } from './calc.js';
 import { FIELDS } from './fields.js';
 import { LANGS } from './i18n.js';
+import { same } from './merge.js';
 
 const MEALS = ['breakfast', 'lunch', 'snack', 'dinner'];
 const CHOICES = { lang: Object.keys(LANGS), size: ['S', 'M', 'L', 'XL'], motion: ['auto', 'full', 'reduced'] };
@@ -72,12 +73,21 @@ function cleanChange(c) {
     return Object.hasOwn(DEFAULT_PROFILE, c.field) && usable(c.from) && usable(c.to) ? c : null;
   }
   if (!isNum(c.kcal)) return null;
-  if (c.kind === 'mode' && !Object.hasOwn(MODES, c.mode)) return null;
+  if (c.kind === 'mode' && !isMode(c.mode)) return null;
   if (c.kind === 'adjust' && !isNum(c.delta)) return null;
   return c;
 }
 
 const cleanTarget = (e) => (isObj(e) && (e.date === '' || isDay(e.date)) && ['kcal', 'protein', 'carbs', 'fat'].every((k) => isNum(e[k])) && e.kcal > 0 ? e : null);
+
+/** A target the person set. A broken macro is dropped (the app works it out again); without a usable `delta` it is null. */
+function cleanCustom(c) {
+  if (!isObj(c) || !isNum(c.delta)) return null;
+  const out = { delta: clamp(c.delta, -MAX_CUSTOM_DELTA, MAX_CUSTOM_DELTA) };
+  const fixed = MACROS.filter((k) => isNum(c[k]) && c[k] >= 0).slice(0, 2);
+  for (const k of fixed) out[k] = c[k];
+  return out;
+}
 
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
@@ -113,7 +123,13 @@ export function cleanData(data, base, now = Date.now()) {
   for (const [k, v] of Object.entries(isObj(data.profile) ? data.profile : {})) {
     const want = base.profile[k];
     let ok = want == null ? v !== null && (typeof v !== 'number' || isNum(v)) : typeof v === typeof want && (typeof v !== 'number' || isNum(v));
-    if (k === 'mode') ok = ok && Object.hasOwn(MODES, v);
+    if (k === 'mode') ok = ok && isMode(v);
+    if (k === 'custom') {
+      const custom = cleanCustom(v);
+      if (custom) profile.custom = custom;
+      if (!same(custom, v)) skipped++;
+      continue;
+    }
     if (k === 'sex') ok = v === 'male' || v === 'female';
     if (!ok) {
       skipped++;
@@ -122,6 +138,11 @@ export function cleanData(data, base, now = Date.now()) {
     const range = FIELDS[k] || (k === 'adjust' ? { min: -3000, max: 3000 } : null);
     profile[k] = range && typeof v === 'number' ? clamp(v, range.min, range.max) : v;
     if (profile[k] !== v) skipped++;
+  }
+
+  if (profile.mode === 'custom' && !profile.custom) {
+    profile.mode = base.profile.mode;
+    skipped++;
   }
 
   const settings = { ...base.settings };

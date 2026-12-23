@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_PROFILE, bmr, dayTypes, weeklyAverage, maintenance, targets, ffmi, ffmiBand, ffmiScale, leanMass, checkIn, macroKcal, MODES } from './calc.js';
+import { DEFAULT_PROFILE, bmr, dayTypes, weeklyAverage, maintenance, targets, ffmi, ffmiBand, ffmiScale, leanMass, checkIn, macroKcal, intensity, MODES } from './calc.js';
 
 const p = { ...DEFAULT_PROFILE, job: 'heavy' }; // the reference table describes someone with a heavy job
 
@@ -100,6 +100,50 @@ describe('targets for other bodies', () => {
     expect(r.kcal).toBe(maintenance({ ...p, age: 17 }));
     expect([r.mode, r.limit, r.floored, r.weeklyChangeKg]).toEqual(['maint', 'age', true, 0]);
     expect(targets({ ...p, age: 18, mode: 'cut' }).mode).toBe('cut');
+  });
+});
+
+describe('a target the person sets', () => {
+  const own = (custom, more) => targets({ ...p, mode: 'custom', custom, ...more });
+
+  it('names the intensity by its share of maintenance', () => {
+    const key = (delta, maint = 2500) => intensity(delta, maint).key;
+    expect([key(-250), key(-251), key(-500), key(-501)]).toEqual(['slowCut', 'cut', 'cut', 'aggressiveCut']);
+    expect([key(0), key(126), key(151), key(500), key(501)]).toEqual(['maint', 'maingain', 'bulk', 'bulk', 'aggressiveBulk']);
+    for (const maint of [1200, 2000, 4500]) expect(key(100, maint)).toBe('maingain');
+  });
+
+  it('works out every macro that is not set', () => {
+    const r = own({ delta: -600 });
+    expect([r.mode, r.kcal, r.protein, r.intensity.key]).toEqual(['custom', 2720, 180, 'cut']);
+    expect(macroKcal({ p: r.protein, c: r.carbs, f: r.fat })).toBe(r.kcal);
+    expect(own({ delta: 100 }).weeklyChangeKg).toBeGreaterThan(0);
+  });
+
+  it('keeps the macros that are set and fits the others into the calories', () => {
+    const sets = [{ protein: 220 }, { carbs: 300 }, { fat: 60 }, { protein: 200, fat: 70 }, { protein: 200, carbs: 250 }, { carbs: 250, fat: 70 }, { protein: 600 }, { carbs: 650 }, { fat: 290 }];
+    for (const fixed of sets) {
+      const r = own({ delta: -600, ...fixed });
+      expect(r).toMatchObject(fixed);
+      expect(Math.abs(macroKcal({ p: r.protein, c: r.carbs, f: r.fat }) - r.kcal)).toBeLessThanOrEqual(5);
+      expect(Math.min(r.protein, r.carbs, r.fat)).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('stops at the minimum and rates what is really left of the deficit', () => {
+    const r = own({ delta: -1500 }, { job: 'desk', sex: 'female', h: 160, w: 50, bf: 24, age: 30, workSteps: 5000, lifts: 0 });
+    expect([r.kcal, r.limit]).toEqual([1200, 'min']);
+    expect(r.intensity.share).toBeLessThan(0.4);
+  });
+
+  it('rates the plan, not the check-in correction', () => {
+    expect(own({ delta: 100 }, { adjust: -200 }).intensity.key).toBe('maingain');
+  });
+
+  it('under 18 a surplus is fine and a deficit is not', () => {
+    expect(own({ delta: 100 }, { age: 17 })).toMatchObject({ mode: 'custom', limit: null });
+    const cut = own({ delta: -300, protein: 300 }, { age: 17 });
+    expect([cut.mode, cut.limit, cut.weeklyChangeKg]).toEqual(['maint', 'age', 0]);
   });
 });
 

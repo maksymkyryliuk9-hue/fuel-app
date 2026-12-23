@@ -31,6 +31,13 @@ describe('checking stored data', () => {
     expect(r.data.changes).toEqual([]);
   });
 
+  it('repairs a damaged target of your own', () => {
+    const profile = (x) => clean({ profile: { mode: 'custom', ...x } });
+    const r = profile({ custom: { delta: -9000, protein: 'x', carbs: 200, fat: 60 } });
+    expect([r.skipped, r.data.profile.mode, r.data.profile.custom]).toEqual([1, 'custom', { delta: -1500, carbs: 200, fat: 60 }]);
+    for (const custom of [undefined, null, { delta: '5' }]) expect(profile({ custom }).data.profile.mode).toBe('recomp');
+  });
+
   it('never lets a number that is not one into the maths', () => {
     const r = clean({ profile: { w: '89,5', h: 0, age: null, bf: 1e999, mode: 'turbo', sex: 'x', adjust: NaN }, days: { '2026-12-20': [food('a')] } });
     expect(r.skipped).toBe(7);

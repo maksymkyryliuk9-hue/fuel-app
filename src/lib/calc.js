@@ -19,6 +19,25 @@ export const MODES = {
   recomp: { deficit: 250, protein: 180, fatShare: 0.24 },
   cut: { deficit: 500, protein: 180, fatShare: 0.243 }
 };
+// A target the person sets: profile.custom = { delta, protein?, carbs?, fat? }. `delta` is kcal a day against
+// maintenance (negative is a deficit). At most two macros are fixed, in grams; the app works out the others.
+const CUSTOM = { protein: 180, fatShare: 0.24 };
+export const MAX_CUSTOM_DELTA = 1500;
+export const MACROS = ['protein', 'carbs', 'fat'];
+export const isMode = (m) => m === 'custom' || Object.hasOwn(MODES, m);
+
+/** How hard a deficit or surplus is, by its share of maintenance. `level` goes from 0 (none) to 3. */
+export function intensity(delta, maint) {
+  const share = Math.abs(delta) / maint;
+  if (!delta) return { key: 'maint', level: 0, share };
+  if (delta < 0) {
+    if (share > 0.2) return { key: 'aggressiveCut', level: 3, share };
+    return share > 0.1 ? { key: 'cut', level: 2, share } : { key: 'slowCut', level: 1, share };
+  }
+  if (share > 0.2) return { key: 'aggressiveBulk', level: 3, share };
+  // 150 kcal is within day-to-day noise, however little someone burns.
+  return share > 0.05 && delta > 150 ? { key: 'bulk', level: 2, share } : { key: 'maingain', level: 1, share };
+}
 
 export const DEFAULT_PROFILE = {
   sex: 'male',
@@ -90,22 +109,28 @@ export function maintenance(p) {
  * Calorie and macro targets for the chosen mode.
  * `mode` is the mode really in force (under 18 that is always maintenance), `limit` says why the target is not
  * what the mode asks for ('age', 'min' or null), and `floored` means a further cut would not lower the target.
+ * `intensity` is only there for a custom target.
  */
 export function targets(p) {
   const maint = maintenance(p);
   const minor = p.age < ADULT;
-  const mode = minor ? 'maint' : MODES[p.mode] ? p.mode : 'recomp';
-  const m = MODES[mode];
+  const own = p.mode === 'custom' && p.custom ? p.custom : null;
+  const custom = own && !(minor && own.delta < 0) ? own : null;
+  const mode = custom ? 'custom' : minor ? 'maint' : Object.hasOwn(MODES, p.mode) ? p.mode : 'recomp';
+  const m = custom ? { ...CUSTOM, deficit: -custom.delta } : MODES[mode];
   const adjust = minor ? Math.max(0, p.adjust || 0) : p.adjust || 0;
   const wanted = maint - m.deficit + adjust;
   const floor = Math.min(maint, MIN_KCAL[p.sex] || MIN_KCAL.male);
   const kcal = Math.max(wanted, floor);
 
-  const protein = Math.min(Math.round((m.protein * leanMass(p)) / REF_LEAN), Math.floor((kcal * MAX_PROTEIN_SHARE) / 4));
+  let protein = Math.min(Math.round((m.protein * leanMass(p)) / REF_LEAN), Math.floor((kcal * MAX_PROTEIN_SHARE) / 4));
   // Whole grams only add up to the target exactly when fat leaves a multiple of 4 kcal for the other two.
   const rest = kcal % 4;
-  const fat = Math.round(((kcal * m.fatShare) / 9 - rest) / 4) * 4 + rest;
-  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  let fat = Math.round(((kcal * m.fatShare) / 9 - rest) / 4) * 4 + rest;
+  if (custom) ({ protein, fat } = fitMacros(kcal, custom, { protein, fat }));
+  const carbs = custom?.carbs ?? Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  // Against maintenance as the check-ins corrected it. The minimum can make a deficit smaller, never turn it into a surplus.
+  const offset = kcal - maint - adjust;
   return {
     kcal,
     protein,
@@ -117,10 +142,27 @@ export function targets(p) {
       fat: (fat * 9) / kcal
     },
     mode,
-    limit: minor ? 'age' : wanted < floor ? 'min' : null,
+    ...(custom && { intensity: intensity(custom.delta < 0 ? Math.min(0, offset) : offset, maint) }),
+    limit: minor && !custom ? 'age' : wanted < floor ? 'min' : null,
     floored: minor || wanted <= floor,
     weeklyChangeKg: ((kcal - maint) * 7) / KCAL_PER_KG
   };
+}
+
+/** Protein and fat around the macros the person fixed. Whatever is left over goes to carbs, or to fat when carbs are fixed. */
+function fitMacros(kcal, fixed, usual) {
+  const left = (p, c, f) => Math.max(0, kcal - p * 4 - c * 4 - f * 9);
+  const carbs = fixed.carbs ?? 0;
+  let { protein, fat } = fixed;
+  if (protein == null) {
+    const room = Math.round(left(0, carbs, fat ?? 0) / 4);
+    protein = fixed.carbs != null && fat != null ? room : Math.min(usual.protein, room);
+  }
+  if (fat == null) {
+    const room = Math.round(left(protein, carbs, 0) / 9);
+    fat = fixed.carbs != null ? room : Math.min(usual.fat, room);
+  }
+  return { protein, fat };
 }
 
 /** Which days of a Mon–Sun week are work days and lifting days. */
