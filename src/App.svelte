@@ -11,6 +11,7 @@
   import MemoryInfoSheet from './sheets/MemoryInfoSheet.svelte';
   import PolicySheet from './sheets/PolicySheet.svelte';
   import SaveMealSheet from './sheets/SaveMealSheet.svelte';
+  import SetupSheet from './sheets/SetupSheet.svelte';
   import { db } from './lib/store.svelte.js';
   import { ui, reducedMotion } from './lib/ui.svelte.js';
 
@@ -62,6 +63,8 @@
   <PolicySheet />
 {:else if ui.sheet?.kind === 'saveMeal'}
   <SaveMealSheet opts={ui.sheet} />
+{:else if ui.sheet?.kind === 'setup'}
+  <SetupSheet />
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->

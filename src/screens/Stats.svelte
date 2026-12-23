@@ -69,6 +69,7 @@
   <header class="titles rise" style="--i:0">
     <p class="eyebrow-top">{t('stats.eyebrow')}</p>
     <h1 class="page-title">{t('tab.stats')}</h1>
+    {#if !db.setupDone}<p class="note">{t('stats.example')}</p>{/if}
   </header>
 
   <div class="rise" style="--i:0"><Seg options={pages} value={ui.statsPage} onchange={goPage} label={t('stats.pages')} role="tabs" controls="stats-panel" tone="on-bg" /></div>
@@ -173,10 +174,12 @@
     </div>
   {:else}
     <div class="stack" role="tabpanel" id="stats-panel" aria-label={pages.find((x) => x.value === ui.statsPage).label}>
+      {#if db.setupDone}
       <p class="headline rise" style="--i:1">
         {#each [tSplit('stats.ffmiHead', 'value', { value: one(ff.value), band: t('band.' + band).toLowerCase() })] as h}{h[0]}<span class="hl">{h[1]}</span>{h[2]}{/each}
         {ff.value < 22 ? t('stats.ffmiTail.low') : t('stats.ffmiTail.high')}
       </p>
+      {/if}
 
       <h2 class="section rise" style="--i:2"><span class="num">01</span><span class="rule"></span><span>{t('stats.body')}</span></h2>
       <div class="grid2">
@@ -203,7 +206,7 @@
 
       <h2 class="section rise" style="--i:10"><span class="num">03</span><span class="rule"></span><span>{t('stats.ffmiScale')}</span></h2>
       <section class="card rise" style="--i:10" aria-label="FFMI">
-        <div class="sticker"><b class="band">{t('band.' + band)}</b></div>
+        {#if db.setupDone}<div class="sticker"><b class="band">{t('band.' + band)}</b></div>{/if}
         <div class="card-body">
           <div class="row base">
             <span class="num-xl hero"><CountUp value={ff.value} format={one} /></span>

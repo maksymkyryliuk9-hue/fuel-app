@@ -36,6 +36,12 @@ describe('targets by day', () => {
   });
 });
 
+it('an unfinished setup is kept with the data, and older data loads without one', () => {
+  const setup = { draft: { page: 1, w: '70' }, hidden: true };
+  expect(s.normalise({ v: 1, setup }).setup).toEqual(setup);
+  expect(s.normalise({ v: 1 }).setup).toBe(null);
+});
+
 it('a removed food can be put back in its place', () => {
   const ids = ['a', 'b', 'c'].map((name) => s.addItem('2026-12-20', { name, meal: 'lunch', time: '12:00' }));
   const gone = s.removeItem('2026-12-20', ids[1]);

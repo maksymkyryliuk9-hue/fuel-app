@@ -61,6 +61,7 @@ function fresh() {
     recent: [],
     memoryHidden: { products: [], notes: [], clearedAt: 0 },
     saved: [],
+    setup: null, // first-run setup in progress: { draft, hidden }
     setupDone: false
   };
 }
@@ -86,6 +87,7 @@ export function normalise(data) {
       clearedAt: Number.isFinite(data.memoryHidden?.clearedAt) ? data.memoryHidden.clearedAt : 0
     },
     saved: Array.isArray(data.saved) ? data.saved.filter((m) => m && typeof m.name === 'string' && Array.isArray(m.items)).slice(0, MAX_SAVED) : [],
+    setup: data.setup && typeof data.setup === 'object' ? data.setup : null,
     // Someone who already changed their numbers has set the app up, even if they never closed the setup card.
     setupDone: !!data.setupDone || changes.length > 1
   };
