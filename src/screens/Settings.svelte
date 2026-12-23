@@ -2,7 +2,7 @@
   import Screen from '../components/Screen.svelte';
   import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
-  import { db, exportBackup, importBackup, eraseAll, forgetMemory, VERSION } from '../lib/store.svelte.js';
+  import { db, exportBackup, importBackup, eraseAll, forgetMemory, clearMemory, VERSION } from '../lib/store.svelte.js';
   import { t, fmt, toast, osReducedMotion, openSheet } from '../lib/ui.svelte.js';
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
@@ -56,10 +56,9 @@
   let showAllUsual = $state(false);
   const usualShown = $derived(showAllUsual ? memory.usual : memory.usual.slice(0, 6));
 
-  function clearMemory() {
+  function doClearMemory() {
     if (!confirm(t('memory.clearConfirm'))) return;
-    for (const u of memory.usual) forgetMemory('products', u.code);
-    for (const c of memory.corrections) forgetMemory('notes', c.id);
+    clearMemory();
     toast(t('memory.cleared'));
   }
 
@@ -194,10 +193,15 @@
         {/if}
       {/if}
       {#if memory.usual.length || memory.corrections.length}
-        <button class="btn small danger" onclick={clearMemory}>{t('memory.clear')}</button>
+        <button class="btn small danger" onclick={doClearMemory}>{t('memory.clear')}</button>
       {/if}
     </div>
   </section>
+
+  <button class="card policy rise" style="--i:7" onclick={() => openSheet('policy')}>
+    <span class="label h">{t('settings.policy')}</span>
+    <Icon name="chevR" size={18} />
+  </button>
 
   <h2 class="section rise" style="--i:8"><span class="num">06</span><span class="rule"></span><span>{t('settings.comingNext')}</span></h2>
   <div class="grid3 rise" style="--i:8">
@@ -233,6 +237,8 @@
   .soon { padding: 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 18px; }
   .soon .h { font-size: 0.9375em; color: var(--text); }
   .ver { text-align: center; }
+  .policy { margin-top: 8px; min-height: 48px; width: 100%; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; color: var(--text); }
+  .policy .h { font-size: 0.875em; }
   .mem { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .mem li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
   .mem li:first-child { border-top: 0; }

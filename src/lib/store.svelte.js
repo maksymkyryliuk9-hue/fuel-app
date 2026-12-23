@@ -54,7 +54,7 @@ function fresh() {
     weights: [],
     changes: [{ date: iso(), kind: 'start', kcal: maintenance(profile) }],
     recent: [],
-    memoryHidden: { products: [], notes: [] },
+    memoryHidden: { products: [], notes: [], clearedAt: 0 },
     saved: [],
     setupDone: false
   };
@@ -74,7 +74,8 @@ export function normalise(data) {
     recent: Array.isArray(data.recent) ? data.recent.slice(0, 12) : [],
     memoryHidden: {
       products: Array.isArray(data.memoryHidden?.products) ? data.memoryHidden.products : [],
-      notes: Array.isArray(data.memoryHidden?.notes) ? data.memoryHidden.notes : []
+      notes: Array.isArray(data.memoryHidden?.notes) ? data.memoryHidden.notes : [],
+      clearedAt: Number.isFinite(data.memoryHidden?.clearedAt) ? data.memoryHidden.clearedAt : 0
     },
     saved: Array.isArray(data.saved) ? data.saved.filter((m) => m && typeof m.name === 'string' && Array.isArray(m.items)).slice(0, MAX_SAVED) : [],
     setupDone: !!data.setupDone
@@ -150,7 +151,7 @@ export function dayItems(date) {
 }
 
 export function addItem(date, item) {
-  const it = { id: uid(), ...item };
+  const it = { id: uid(), at: Date.now(), ...item }; // `at` tells the food memory what was logged after a clear
   if (!db.days[date]) db.days[date] = [];
   db.days[date].push(it);
   if (it.product?.code) {
@@ -179,6 +180,11 @@ export function removeItem(date, id) {
 export function forgetMemory(kind, key) {
   const list = db.memoryHidden[kind];
   if (list && !list.includes(key)) list.push(key);
+}
+
+/** Forget everything learned so far. Foods logged after this are remembered again; the log itself is untouched. */
+export function clearMemory() {
+  db.memoryHidden.clearedAt = Date.now();
 }
 
 /** Log several foods into one meal at once (a saved meal, or a repeat of yesterday's). */

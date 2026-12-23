@@ -97,13 +97,46 @@ export function _resetMemory() {
   mem.hashes.clear();
 }
 
-/** Increment several counters at once; each key expires after its ttl. Returns the new values. */
+const PROBE_MS = 60_000;
+let probe = { at: 0, result: null };
+
+/**
+ * Whether Redis accepts a write right now, so limits really are shared. Asks at most once a minute
+ * per instance, because the health check is public and every command counts towards Upstash's quota.
+ */
+export function sharedLimitsWorking() {
+  if (!redisConfig()) return Promise.resolve(false);
+  if (!probe.result || Date.now() - probe.at > PROBE_MS) {
+    const result = redis([['SET', 'health:probe', 1, 'EX', 60]]).then(
+      ([ok]) => ok === 'OK',
+      (e) => {
+        console.error('redis probe failed', String(e?.message || e));
+        return false;
+      }
+    );
+    probe = { at: Date.now(), result };
+  }
+  return probe.result;
+}
+
+/** Increment several counters at once; each key expires after its ttl. Returns the new values and the store that holds them. */
 async function incrAll(entries) {
   if (redisConfig()) {
-    const cmds = entries.flatMap(({ key, ttl }) => [['INCR', key], ['EXPIRE', key, ttl, 'NX']]);
-    const out = await redis(cmds);
-    return entries.map((_, i) => Number(out[i * 2]));
+    try {
+      const cmds = entries.flatMap(({ key, ttl }) => [['INCR', key], ['EXPIRE', key, ttl, 'NX']]);
+      const out = await redis(cmds);
+      const counts = entries.map((_, i) => out[i * 2]);
+      if (!counts.every(Number.isInteger)) throw new Error('upstash reply without counts');
+      return { store: 'upstash', counts };
+    } catch (e) {
+      // A Redis outage must not take the app down, nor lift the limits: count on this instance instead.
+      console.error('shared rate limiter unavailable, limiting this instance only', String(e?.message || e));
+    }
   }
+  return { store: 'memory', counts: incrMemory(entries) };
+}
+
+function incrMemory(entries) {
   const now = Date.now();
   return entries.map(({ key, ttl }) => {
     const cur = mem.counts.get(key);
@@ -181,35 +214,36 @@ export async function guard(req, res, rule) {
     { key: `rl:${r.scope}:ip:${tag(clientIp(req))}:${w.id}`, ttl: w.ttl }
   ];
   if (r.global) keys.push({ key: `rl:${r.scope}:all:${w.id}`, ttl: w.ttl });
-  let counts;
-  try {
-    counts = await incrAll(keys);
-  } catch (e) {
-    // A limiter outage must not take the app down; the Anthropic Console spend limit is the backstop.
-    console.error('rate limiter unavailable', String(e?.message || e));
-    return true;
-  }
+  const { store, counts } = await incrAll(keys);
+  const taken = { store, keys: keys.map((k) => k.key) };
   const [byDevice, byIp, byAll = 0] = counts;
   res.setHeader('X-RateLimit-Limit', String(r.device));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, r.device - byDevice)));
   if (byDevice > r.device || byIp > r.ip || (r.global && byAll > r.global)) {
+    // A blocked scan never ran, so it must not use up the totals shared with other people.
+    if (r.window === 'day') await giveBack(taken);
     const resetAt = new Date(w.resetAt).toISOString();
     res.setHeader('Retry-After', String(Math.max(1, Math.ceil((w.resetAt - Date.now()) / 1000))));
     res.setHeader('Cache-Control', 'no-store');
     res.status(429).json({ error: 'limit', scope: r.scope, limit: r.device, resetAt });
     return false;
   }
-  req.limitKeys = keys.map((k) => k.key);
+  req.limitTaken = taken;
   return true;
 }
 
 /** Gives back the request's count when the failure was on our side (key, credit, model outage). Never throws. */
 export async function refund(req) {
-  const keys = req.limitKeys;
-  if (!keys?.length) return;
-  req.limitKeys = null;
+  const taken = req.limitTaken;
+  if (!taken) return;
+  req.limitTaken = null;
+  await giveBack(taken);
+}
+
+/** Undoes one count on each key, in the store that counted it. Never throws. */
+async function giveBack({ store, keys }) {
   try {
-    if (redisConfig()) {
+    if (store === 'upstash') {
       await redis(keys.map((k) => ['DECR', k]));
     } else {
       for (const k of keys) {
