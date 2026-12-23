@@ -20,7 +20,7 @@ Your log is stored only in the browser's storage on your phone. The app sends da
 - **Photo scans** (to `/api/analyze`, then Anthropic): the resized photo, the app language, the chosen store and the food memory, which is up to 30 usual products and 15 recent corrections built from the log (`src/lib/memory.js`). Clarify also sends the note and the earlier estimate.
 - **Catalogue searches and barcode lookups** (to `/api/catalogue`, then Open Food Facts): the search words and store, or the barcode number.
 
-Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
+Each request carries an anonymous install ID, used only for rate limits, and the access code if one is set. With Upstash Redis connected, the rate-limit counters (keyed by install ID and by a hash of the IP address) are stored there for up to two days, and the daily usage totals, which hold no IDs, for 400 days. Users can read the full policy in the app under **Settings → How we handle your data** (`src/sheets/PolicySheet.svelte`); update it whenever what the app stores or sends changes.
 
 Use **Settings → Data → Export backup** before changing phones. Storage is behind a small adapter in `src/lib/store.svelte.js`, so a sync backend can be added later.
 
