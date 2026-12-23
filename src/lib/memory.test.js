@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildMemory, memoryPayload, guessSummary } from './memory.js';
+import { buildMemory, memoryPayload, guessSummary, MAX_USUAL, MAX_CORRECTIONS } from './memory.js';
 
 const prod = (code, name, kcal = 200) => ({ code, name, brand: 'B', per100: { kcal, p: 20, c: 0, f: 10 } });
 const cat = (id, code, name, qty, store = 'Lidl IE') => ({ id, source: 'catalogue', product: prod(code, name), store, qty, unit: 'g' });
@@ -43,9 +43,23 @@ describe('food memory', () => {
     expect(m.corrections.map((c) => c.id)).toEqual(['p2']);
   });
 
+  it('clears everything it has learned, not only the items that fit in the list', () => {
+    const many = {
+      '2026-12-01': Array.from({ length: MAX_USUAL + 10 }, (_, i) => cat('c' + i, 'code' + i, 'Product ' + i, 100)),
+      '2026-12-02': Array.from({ length: MAX_CORRECTIONS + 5 }, (_, i) => ({ id: 'n' + i, source: 'photo', name: 'Meal ' + i, qty: 1, clarify: 'note' }))
+    };
+    const before = buildMemory(many, { products: ['code0'], notes: [] }, TODAY);
+    expect(before.usual).toHaveLength(MAX_USUAL);
+    expect(before.corrections).toHaveLength(MAX_CORRECTIONS);
+    const after = buildMemory(many, { products: ['code0', ...before.all.products], notes: before.all.notes }, TODAY);
+    expect(after.usual).toEqual([]);
+    expect(after.corrections).toEqual([]);
+  });
+
   it('sends only what the server needs', () => {
     const p = memoryPayload(buildMemory(days, {}, TODAY));
     expect(Object.keys(p.usual[0]).sort()).toEqual(['brand', 'count', 'name', 'per100', 'store', 'typical', 'unit']);
+    expect(Object.keys(p).sort()).toEqual(['corrections', 'usual']);
     expect(p.corrections[0]).not.toHaveProperty('id');
     expect(guessSummary([{ name: 'Steak', grams: 180.4 }, { name: 'Chips', grams: 150 }])).toBe('Steak ~180 g, Chips ~150 g');
   });

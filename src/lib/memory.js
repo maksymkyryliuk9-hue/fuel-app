@@ -14,7 +14,8 @@ const median = (xs) => {
 /**
  * days: { 'YYYY-MM-DD': [item, ...] } from the log.
  * hidden: { products: [code], notes: [itemId] } the user removed in Settings.
- * Returns { usual, corrections }, best first.
+ * Returns { usual, corrections }, best first and capped, plus `all`: the keys of everything remembered,
+ * including what the caps leave out, so clearing the memory can't let the next items take their place.
  */
 export function buildMemory(days, hidden = {}, today = new Date()) {
   const hideP = new Set(hidden.products || []);
@@ -59,7 +60,8 @@ export function buildMemory(days, hidden = {}, today = new Date()) {
     .slice(0, MAX_USUAL);
 
   corrections.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  return { usual, corrections: corrections.slice(0, MAX_CORRECTIONS) };
+  const all = { products: [...byCode.keys()], notes: corrections.map((c) => c.id) };
+  return { usual, corrections: corrections.slice(0, MAX_CORRECTIONS), all };
 }
 
 /** The compact form sent to the server with a scan. */

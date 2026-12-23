@@ -53,8 +53,9 @@
 
   function clearMemory() {
     if (!confirm(t('memory.clearConfirm'))) return;
-    for (const u of memory.usual) forgetMemory('products', u.code);
-    for (const c of memory.corrections) forgetMemory('notes', c.id);
+    const { products, notes } = memory.all;
+    for (const code of products) forgetMemory('products', code);
+    for (const id of notes) forgetMemory('notes', id);
     toast(t('memory.cleared'));
   }
 
