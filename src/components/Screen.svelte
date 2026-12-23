@@ -47,7 +47,7 @@
       timer = setTimeout(() => (mode = ''), seen ? 200 : 500);
     }
     seen = true;
-    requestAnimationFrame(() => window.scrollTo(0, scrollY.value));
+    window.scrollTo(0, scrollY.value);
   });
 </script>
 

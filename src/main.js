@@ -7,10 +7,14 @@ import '@fontsource-variable/dm-sans';
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { restorePlace, watchForUpdates } from './lib/update.js';
+
+restorePlace();
 
 const app = mount(App, { target: document.getElementById('app') });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  watchForUpdates();
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 

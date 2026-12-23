@@ -35,13 +35,14 @@
     r.style.setProperty('--title-weight', wide ? '900' : '700');
     r.style.setProperty('--title-size', wide ? (s.lang === 'ru' ? '2em' : '2.375em') : '3em');
     r.style.setProperty('--title-track', wide ? '0' : '-0.01em');
-    r.style.fontSize = 16 * (SCALE[s.size] || 1) + 'px';
+    r.style.fontSize = 100 * (SCALE[s.size] || 1) + '%'; // a percentage, so the browser's own text size counts too
     r.lang = s.lang;
     r.classList.toggle('reduce', reducedMotion());
   });
 </script>
 
-<div class="app" inert={!!ui.sheet}>
+<!-- Inert until a closing sheet has left, so the second tap of a double tap can't land on the page. -->
+<div class="app" inert={ui.covered}>
   <Fuel active={ui.tab === 'fuel'} />
   <Stats active={ui.tab === 'stats'} />
   <Trends active={ui.tab === 'trends'} />
@@ -65,6 +66,6 @@
 {/if}
 
 <!-- Always mounted, so screen readers announce each message when its text appears. -->
-<div class="toast-region" role="status" aria-live="polite">
+<div class="toast-region" class:shielded={ui.covered && !ui.sheet} role="status" aria-live="polite">
   {#if ui.toast}{#key ui.toast.id}<Toast />{/key}{/if}
 </div>
