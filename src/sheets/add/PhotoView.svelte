@@ -7,6 +7,7 @@
   import { t, fmt, toast } from '../../lib/ui.svelte.js';
   import { analyzePhoto } from '../../lib/api.js';
   import { photoToJpegBase64 } from '../../lib/image.js';
+  import { isNative, nativePhoto } from '../../lib/native.js';
   import { buildMemory, memoryPayload, guessSummary } from '../../lib/memory.js';
   import { STORES, savedStore, rememberStore } from './stores.js';
 
@@ -35,10 +36,24 @@
     memory: memoryPayload(buildMemory($state.snapshot(db.days), $state.snapshot(db.memoryHidden)))
   });
 
-  async function onPhoto(e) {
+  /** source: 'camera' | 'library'. The iOS app uses the phone's own screens, the web app a file input. */
+  async function choose(source) {
+    if (!isNative()) return (source === 'camera' ? camInput : libInput).click();
+    try {
+      const file = await nativePhoto(source);
+      if (file) await scanPhoto(file);
+    } catch (err) {
+      scan = { ...scan, error: errorText(err) };
+    }
+  }
+
+  function onPhoto(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
-    if (!file) return;
+    if (file) scanPhoto(file);
+  }
+
+  async function scanPhoto(file) {
     clarifying = false;
     clarifyText = '';
     try {
@@ -151,13 +166,13 @@
     </div>
   {/if}
   <div class="row">
-    <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
+    <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => choose('camera')}>{t('add.retake')}</button>
     <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
   </div>
 {:else}
   <div class="grid2">
-    <button class="btn primary" data-autofocus disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
-    <button class="btn" disabled={scan.status === 'busy'} onclick={() => libInput.click()}><Icon name="image" size={18} />{t('add.choosePhoto')}</button>
+    <button class="btn primary" data-autofocus disabled={scan.status === 'busy'} onclick={() => choose('camera')}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
+    <button class="btn" disabled={scan.status === 'busy'} onclick={() => choose('library')}><Icon name="image" size={18} />{t('add.choosePhoto')}</button>
   </div>
 {/if}
 

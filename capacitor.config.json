@@ -1,0 +1,10 @@
+{
+  "appId": "app.fueltracker.ios",
+  "appName": "Fuel",
+  "webDir": "dist",
+  "backgroundColor": "#0b0b0c",
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": false, "backgroundColor": "#0b0b0c" },
+    "SystemBars": { "style": "DARK" }
+  }
+}

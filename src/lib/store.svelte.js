@@ -3,6 +3,7 @@
 import { DEFAULT_PROFILE, maintenance, targets } from './calc.js';
 import { iso, nowHM } from './dates.js';
 import { templateOf } from './meals.js';
+import { isNative, clearExports } from './native.js';
 
 const KEY = 'fuel.v1';
 export const VERSION = '1.0.0';
@@ -99,15 +100,52 @@ if (!initial.setupDone && typeof navigator !== 'undefined' && navigator.language
 
 export const db = $state(initial);
 
+// The iOS app must not save until startNativeStorage has loaded its files.
+let ready = $state(!isNative());
+
 // Debounced save. Snapshots only the persisted data, so UI state never triggers writes.
 let timer;
 $effect.root(() => {
   $effect(() => {
+    if (!ready) return;
     const snap = $state.snapshot(db);
     clearTimeout(timer);
     timer = setTimeout(() => adapter.save(snap), 250);
   });
 });
+
+/**
+ * iOS app only, before the UI mounts: switch to files on the phone and load them. Anything already in
+ * localStorage carries over when there are no files yet. Resolves to false when saved files exist but
+ * can't be read; the app then runs on localStorage and leaves those files alone.
+ */
+export async function startNativeStorage() {
+  let ok = true;
+  clearExports(); // in case the app was closed while sharing a backup
+  try {
+    const { openSlots, documents } = await import('./nativeStorage.js');
+    const slots = await openSlots(await documents());
+    if (slots.data) {
+      const saved = normalise(slots.data);
+      if (!saved) throw new Error('unknown data version');
+      Object.assign(db, saved);
+    }
+    adapter = {
+      save: (data) => slots.save(data).then((done) => (done && localAdapter.clear(), done)),
+      clear: () => (localAdapter.clear(), clearExports(), slots.clear())
+    };
+  } catch {
+    ok = false;
+  }
+  ready = true;
+  // iOS can end the app soon after it leaves the screen, so don't wait for the debounce.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden') return;
+    clearTimeout(timer);
+    adapter.save($state.snapshot(db));
+  });
+  return ok;
+}
 
 if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
   navigator.storage.persist().catch(() => {});

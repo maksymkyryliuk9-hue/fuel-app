@@ -7,11 +7,23 @@ import '@fontsource-variable/dm-sans';
 import './app.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { isNative, hideSplash } from './lib/native.js';
+import { startNativeStorage } from './lib/store.svelte.js';
+import { t, toast } from './lib/ui.svelte.js';
 
-const app = mount(App, { target: document.getElementById('app') });
+const start = () => mount(App, { target: document.getElementById('app') });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+if (isNative()) {
+  startNativeStorage().then((ok) => {
+    start();
+    hideSplash();
+    if (!ok) toast(t('settings.storageFail'), { ms: 12000 });
+  });
+} else {
+  start();
 }
 
-export default app;
+// The iOS app's files are already on the phone, so it has no use for the offline cache.
+if (!isNative() && 'serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}

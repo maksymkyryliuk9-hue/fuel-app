@@ -68,10 +68,10 @@ export function osReducedMotion() {
 let toastTimer;
 let toastId = 0;
 /** Show a short message. With `undo` (a function), the message has an Undo button and stays longer. */
-export function toast(msg, { undo } = {}) {
+export function toast(msg, { undo, ms = undo ? 7000 : 2600 } = {}) {
   ui.toast = { id: ++toastId, msg, undo };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (ui.toast = null), undo ? 7000 : 2600);
+  toastTimer = setTimeout(() => (ui.toast = null), ms);
 }
 
 export function undoToast() {

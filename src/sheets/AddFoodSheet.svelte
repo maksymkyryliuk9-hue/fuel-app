@@ -12,6 +12,7 @@
   import { db, addItem } from '../lib/store.svelte.js';
   import { ui, t, toast, closeSheet } from '../lib/ui.svelte.js';
   import { mealFor, nowHM } from '../lib/dates.js';
+  import { tapFeedback } from '../lib/native.js';
 
   let { opts } = $props();
   const o = untrack(() => opts);
@@ -24,6 +25,7 @@
   function errorText(e) {
     const c = e?.code;
     if (c === 'offline' || c === 'network') return t('add.offline');
+    if (c === 'camera_denied') return t('add.cameraDenied');
     if (c === 'not_configured') return t('add.notConfigured');
     if (c === 'bad_key') return t('add.badKey');
     if (c === 'no_credit') return t('add.noCredit');
@@ -46,12 +48,14 @@
 
   /** Confirm one food was logged; `close` ends the sheet (photo, quick add), otherwise keep adding. */
   function added(close) {
+    tapFeedback();
     toast(t('add.addedToLog', { meal: t('meal.' + meal) }));
     if (close) closeSheet();
   }
 
   /** Several foods at once (saved meal, repeat of yesterday): confirm and close. */
   function addedMany(n) {
+    tapFeedback();
     toast(t('add.addedMany', { items: t('pl.items', { n }), meal: t('meal.' + meal) }));
     closeSheet();
   }

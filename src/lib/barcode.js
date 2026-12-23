@@ -3,8 +3,9 @@
 // The decoder (~1 MB) loads only when the barcode view opens, and is self-hosted so it also
 // works offline once cached by the service worker.
 //
-// Native iOS app (Capacitor phase 2): this file is the one place to swap in
-// @capacitor-mlkit/barcode-scanning. Keep the exports the same and the UI won't change.
+// The iOS app uses this same scanner inside its web view. To swap in a native one, change only this
+// file and keep the exports the same. (@capacitor-mlkit/barcode-scanning 9.0.0 was passed over: without
+// CocoaPods it pulls Google's ML Kit from an unofficial repackaged build.)
 import { normaliseGtin } from './gtin.js';
 
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
