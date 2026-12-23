@@ -225,7 +225,9 @@ export async function guard(req, res, rule) {
     const resetAt = new Date(w.resetAt).toISOString();
     res.setHeader('Retry-After', String(Math.max(1, Math.ceil((w.resetAt - Date.now()) / 1000))));
     res.setHeader('Cache-Control', 'no-store');
-    res.status(429).json({ error: 'limit', scope: r.scope, limit: r.device, resetAt });
+    // Which limit was hit, so the app doesn't tell someone they used scans that other people used.
+    const cap = byDevice > r.device ? 'device' : byIp > r.ip ? 'network' : 'server';
+    res.status(429).json({ error: 'limit', scope: r.scope, cap, limit: r.device, resetAt });
     return false;
   }
   req.limitTaken = taken;
@@ -238,6 +240,17 @@ export async function refund(req) {
   if (!taken) return;
   req.limitTaken = null;
   await giveBack(taken);
+}
+
+/**
+ * Gives back only the device's own count, for a failure the model was paid for. The network and
+ * whole-server totals keep it, so a photo or note made to fail on purpose cannot buy unlimited calls.
+ */
+export async function refundDevice(req) {
+  const taken = req.limitTaken;
+  if (!taken) return;
+  req.limitTaken = null;
+  await giveBack({ store: taken.store, keys: taken.keys.slice(0, 1) });
 }
 
 /** Undoes one count on each key, in the store that counted it. Never throws. */

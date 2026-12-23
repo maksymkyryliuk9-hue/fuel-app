@@ -2,27 +2,46 @@
   // Photo of a plate, read by Claude through /api/analyze. The scan knows which shop the food came from and
   // the user's food memory (usual products, portions and past corrections); Clarify re-reads the same photo
   // with the user's note.
+  import { onMount, untrack } from 'svelte';
   import Icon from '../../components/Icon.svelte';
   import { db } from '../../lib/store.svelte.js';
-  import { t, fmt, toast } from '../../lib/ui.svelte.js';
-  import { analyzePhoto } from '../../lib/api.js';
-  import { photoToJpegBase64 } from '../../lib/image.js';
-  import { buildMemory, memoryPayload, guessSummary } from '../../lib/memory.js';
+  import { t, fmt } from '../../lib/ui.svelte.js';
+  import { scan, scanFile, retryScan, sendClarify, cancelScan, discardScan, watchScan, scanErrorText, certainty, readyText } from '../../lib/scan.svelte.js';
+  import { buildMemory, memoryPayload } from '../../lib/memory.js';
   import { STORES, savedStore, rememberStore } from './stores.js';
 
-  let { log, added, errorText: sharedErrorText } = $props();
-  // Failures only a photo scan has; everything else (offline, limits, keys) reads the same as in search.
-  const SCAN_ERRORS = { timeout: 'add.timeout', busy: 'add.busy', model_error: 'add.busy', no_food: 'add.noFood' };
-  const errorText = (e) => (SCAN_ERRORS[e?.code] ? t(SCAN_ERRORS[e.code]) : sharedErrorText(e));
+  let { log, added } = $props();
   const int = (n) => fmt().int(n);
 
-  let scan = $state({ status: 'idle', preview: '', base64: '', result: null, error: '' });
   let camInput = $state();
   let libInput = $state();
-  let clarifying = $state(false);
-  let clarifyText = $state('');
   let clarifyBox = $state();
+  let resultTitle = $state();
+  let cancelBtn = $state();
+  let retryBtn = $state();
+  let takeBtn = $state();
   let store = $state(savedStore());
+
+  const busy = $derived(scan.status === 'busy');
+  // A typed correction that hasn't been sent yet: logging now would silently ignore it.
+  const unsent = $derived(scan.clarifying && !!scan.clarifyText.trim());
+  // Same order as the short macro line in each language (Б, Ж, У in Russian).
+  const macros = $derived(db.settings.lang === 'ru' ? ['protein', 'fat', 'carbs'] : ['protein', 'carbs', 'fat']);
+
+  onMount(watchScan);
+
+  // Buttons come and go with each step, so move focus to what matters next instead of losing it.
+  let shown = untrack(() => ({ status: scan.status, arrived: scan.arrived }));
+  $effect(() => {
+    const now = { status: scan.status, arrived: scan.arrived };
+    if (now.status === shown.status && now.arrived === shown.arrived) return;
+    const isNew = now.arrived !== shown.arrived;
+    shown = now;
+    untrack(() => {
+      const next = isNew ? resultTitle : busy ? cancelBtn : scan.clarifying ? clarifyBox : retryBtn || resultTitle || takeBtn;
+      next?.focus();
+    });
+  });
 
   function pickStore(v) {
     store = v;
@@ -35,50 +54,39 @@
     memory: memoryPayload(buildMemory($state.snapshot(db.days), $state.snapshot(db.memoryHidden)))
   });
 
-  async function onPhoto(e) {
+  /** source: 'camera' | 'library' */
+  function choose(source) {
+    (source === 'camera' ? camInput : libInput).click();
+  }
+
+  function onPhoto(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
-    if (!file) return;
-    clarifying = false;
-    clarifyText = '';
-    try {
-      const { base64, preview } = await photoToJpegBase64(file);
-      scan = { status: 'busy', preview, base64, result: null, error: '' };
-      const result = await analyzePhoto(base64, db.settings.lang, storeHints());
-      scan = { ...scan, status: 'done', result };
-    } catch (err) {
-      scan = { ...scan, status: 'error', error: errorText(err) };
-    }
+    if (file) scanPhoto(file);
+  }
+
+  function scanPhoto(file) {
+    return scanFile(file, storeHints());
   }
 
   function openClarify() {
-    clarifying = true;
+    scan.clarifying = true;
     requestAnimationFrame(() => clarifyBox?.focus());
   }
 
-  async function sendClarify() {
-    const note = clarifyText.trim();
-    if (!note || !scan.base64 || !scan.result) return;
-    const previous = $state.snapshot(scan.result);
-    scan = { ...scan, status: 'busy', error: '' };
-    try {
-      const result = await analyzePhoto(scan.base64, db.settings.lang, { ...storeHints(), clarify: note, previous: { items: previous.items } });
-      // Remember what the AI first guessed, so the food memory can show the correction later.
-      scan = { ...scan, status: 'done', result: { ...result, clarified: previous.clarified ? `${previous.clarified}; ${note}` : note, guess: previous.guess || guessSummary(previous.items) } };
-      clarifying = false;
-      clarifyText = '';
-      toast(t('add.clarified'));
-    } catch (err) {
-      // Keep the earlier estimate on screen so nothing is lost; show why the update failed.
-      scan = { ...scan, status: 'done', result: previous, error: errorText(err) };
-    }
+  /** While the update runs this stops it and keeps the text; otherwise it closes the box and drops the text. */
+  function cancelClarify() {
+    if (busy) return cancelScan();
+    scan.clarifying = false;
+    scan.clarifyText = '';
   }
 
   function addScan() {
-    const r = scan.result;
+    const r = $state.snapshot(scan.result);
     const base = { kcal: r.total.kcal, p: r.total.protein, c: r.total.carbs, f: r.total.fat };
     log({ name: r.title, source: 'photo', base, baseQty: 1, qty: 1, unit: 'portion', parts: r.items, ...(r.clarified ? { clarify: r.clarified, guess: r.guess } : {}) });
     added(true);
+    discardScan();
   }
 </script>
 
@@ -86,12 +94,12 @@
   <span class="tiny">{t('add.shopAt')}</span>
   <div class="stores" role="group" aria-label={t('add.shopAt')}>
     {#each STORES as s (s.value)}
-      <button class="chip" aria-pressed={store === s.value} disabled={scan.status === 'busy'} onclick={() => pickStore(s.value)}>{s.label}</button>
+      <button class="chip" aria-pressed={store === s.value} disabled={busy} onclick={() => pickStore(s.value)}>{s.label}</button>
     {/each}
   </div>
 </div>
 
-<div class="frame" class:busy={scan.status === 'busy'}>
+<div class="frame" class:busy>
   {#if scan.preview}
     <img src={scan.preview} alt="" />
   {:else}
@@ -99,27 +107,36 @@
     <span class="note">{t('add.photoHint')}</span>
   {/if}
   <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
-  {#if scan.status === 'busy'}<span class="sweep" aria-hidden="true"></span>{/if}
+  {#if busy}<span class="sweep" aria-hidden="true"></span>{/if}
 </div>
 
 <input bind:this={camInput} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
 <input bind:this={libInput} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
 
 <p class="status" aria-live="polite">
-  {#if scan.status === 'busy'}{t(clarifying ? 'add.reanalysing' : 'add.analysing')}{:else if scan.error}<span class="err">{scan.error}</span>{/if}
+  {#if busy}{t(scan.clarifying ? 'add.reanalysing' : 'add.analysing')}{:else if scan.error}<span class="err">{scanErrorText(scan.error)}</span>{:else if scan.result}<span class="sr-only">{readyText(scan.result)}</span>{/if}
 </p>
+
+{#if scan.failed && !busy}
+  <button class="btn primary" bind:this={retryBtn} onclick={() => retryScan(storeHints())}>{t('add.tryAgain')}</button>
+{/if}
 
 {#if scan.result}
   {@const r = scan.result}
+  {@const sure = certainty(r)}
   <section class="card">
     <div class="card-body">
       <div class="between rhead">
-        <span class="tag">{t('add.estimate', { pct: Math.round(r.confidence * 100) })}</span>
-        {#if !clarifying}
-          <button class="chip edit" disabled={scan.status === 'busy'} onclick={openClarify}><Icon name="edit" size={14} />{t('add.clarify')}</button>
+        <span class="tag" class:rough={sure.rough}>{t(sure.rough ? 'add.roughEstimate' : 'add.estimate', { pct: sure.pct })}</span>
+        {#if !scan.clarifying}
+          <div class="row tools">
+            <button class="chip edit" onclick={openClarify}><Icon name="edit" size={14} />{t('add.clarify')}</button>
+            <button class="chip" onclick={discardScan}>{t('add.discard')}</button>
+          </div>
         {/if}
       </div>
-      <span class="label rtitle">{r.title}</span>
+      <span class="label rtitle" tabindex="-1" bind:this={resultTitle}>{r.title}</span>
+      {#if sure.rough && !scan.clarifying}<p class="rough-hint">{t('add.roughHint')}</p>{/if}
       <ul class="parts">
         {#each r.items as it}
           <li>
@@ -128,36 +145,41 @@
           </li>
         {/each}
       </ul>
-      <div class="grid4">
-        <div><b class="num-xl acc">{int(r.total.kcal)}</b><span class="tiny">{t('common.kcal')}</span></div>
-        <div><b class="num-xl">{int(r.total.protein)}</b><span class="tiny">{t('macro.protein')}</span></div>
-        <div><b class="num-xl">{int(r.total.carbs)}</b><span class="tiny">{t('macro.carbs')}</span></div>
-        <div><b class="num-xl">{int(r.total.fat)}</b><span class="tiny">{t('macro.fat')}</span></div>
+      <div class="totals">
+        <div class="grid4">
+          <div><b class="num-xl acc">{int(r.total.kcal)}</b><span class="tiny">{t('common.kcal')}</span></div>
+          {#each macros as m (m)}
+            <div><b class="num-xl">{int(r.total[m])}</b><span class="tiny">{t('macro.' + m)}</span></div>
+          {/each}
+        </div>
       </div>
       {#if r.notes}<p class="note">{r.notes}</p>{/if}
       {#if r.clarified}<p class="note"><b>{t('add.yourNote')}</b> {r.clarified}</p>{/if}
     </div>
   </section>
-  {#if clarifying}
+  {#if scan.clarifying}
     <div class="clarify">
       <label class="field">
         <span class="tiny">{t('add.clarifyLabel')}</span>
-        <textarea bind:this={clarifyBox} rows="3" maxlength="600" placeholder={t('add.clarifyPh')} bind:value={clarifyText} disabled={scan.status === 'busy'}></textarea>
+        <textarea bind:this={clarifyBox} rows="3" maxlength="600" placeholder={t('add.clarifyPh')} bind:value={scan.clarifyText} disabled={busy}></textarea>
       </label>
       <div class="row">
-        <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => ((clarifying = false), (clarifyText = ''))}>{t('common.cancel')}</button>
-        <button class="btn primary grow2" disabled={scan.status === 'busy' || !clarifyText.trim()} onclick={sendClarify}>{t('add.clarifySend')}</button>
+        <button class="btn grow" bind:this={cancelBtn} onclick={cancelClarify}>{t('common.cancel')}</button>
+        <button class="btn primary grow2" disabled={busy || !unsent} onclick={() => sendClarify(storeHints())}>{t('add.clarifySend')}</button>
       </div>
     </div>
   {/if}
+  {#if unsent && !busy}<p class="note" id="unsent-note">{t('add.clarifyPending')}</p>{/if}
   <div class="row">
-    <button class="btn grow" disabled={scan.status === 'busy'} onclick={() => camInput.click()}>{t('add.retake')}</button>
-    <button class="btn primary grow2" disabled={scan.status === 'busy'} onclick={addScan}>{t('add.addToLog')}</button>
+    <button class="btn grow" disabled={busy} onclick={() => choose('camera')}>{t('add.retake')}</button>
+    <button class="btn primary grow2" disabled={busy || unsent} aria-describedby={unsent ? 'unsent-note' : undefined} onclick={addScan}>{t('add.addToLog')}</button>
   </div>
+{:else if busy}
+  <button class="btn" bind:this={cancelBtn} onclick={cancelScan}>{t('common.cancel')}</button>
 {:else}
   <div class="grid2">
-    <button class="btn primary" data-autofocus disabled={scan.status === 'busy'} onclick={() => camInput.click()}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
-    <button class="btn" disabled={scan.status === 'busy'} onclick={() => libInput.click()}><Icon name="image" size={18} />{t('add.choosePhoto')}</button>
+    <button class="btn" class:primary={!scan.failed} data-autofocus bind:this={takeBtn} onclick={() => choose('camera')}><Icon name="camera" size={18} />{t('add.takePhoto')}</button>
+    <button class="btn" onclick={() => choose('library')}><Icon name="image" size={18} />{t('add.choosePhoto')}</button>
   </div>
 {/if}
 
@@ -180,11 +202,17 @@
   .sweep { position: absolute; left: 24px; right: 24px; top: 50%; height: 2px; background: var(--accent); animation: sweep 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
   .status { margin: 0; min-height: 1.2em; text-align: center; font-size: 0.875em; font-weight: 700; color: var(--muted); }
   .err { color: var(--warn-text); }
+  .rough { background: transparent; color: var(--warn-text); border: 1px solid var(--warn-a50); }
+  .rough-hint { margin: 0; font-size: 0.8125em; font-weight: 700; line-height: 1.4; color: var(--warn-text); }
+  .tools { flex-wrap: wrap; }
   .rtitle { font-size: 1.375em; font-weight: 700; text-transform: uppercase; line-height: 1.1; }
   .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.8125em; }
   .parts li { display: flex; flex-direction: column; gap: 3px; }
   .matched { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; font-size: 0.875em; font-weight: 700; color: var(--accent); }
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  /* Large text or a narrow phone: long labels such as «Углеводы» need two columns. */
+  .totals { container-type: inline-size; }
+  @container (max-width: 19em) { .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; } }
   .grid4 div { display: flex; flex-direction: column; gap: 2px; }
   .grid4 b { font-size: 1.5em; }
   .acc { color: var(--accent); }

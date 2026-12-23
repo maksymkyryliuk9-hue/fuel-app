@@ -63,7 +63,7 @@ describe('device ID and daily scan limit', () => {
     const res = mockRes();
     await h(scan(), res);
     expect(res.code).toBe(429);
-    expect(res.body).toMatchObject({ error: 'limit', scope: 'scan', limit: 2 });
+    expect(res.body).toMatchObject({ error: 'limit', scope: 'scan', cap: 'device', limit: 2 });
     expect(new Date(res.body.resetAt).getUTCHours()).toBe(0);
     expect(Number(res.headers['Retry-After'])).toBeGreaterThan(0);
     expect(calls).toBe(0);
@@ -83,6 +83,7 @@ describe('device ID and daily scan limit', () => {
     const b = mockRes();
     await h(scan({ ...ip, 'x-device-id': 'device-2222222222222222' }), b);
     expect(b.code).toBe(429);
+    expect(b.body.cap).toBe('network');
   });
 
   it('caps total scans even when device IDs and IPs keep changing', async () => {
@@ -93,6 +94,7 @@ describe('device ID and daily scan limit', () => {
       const res = mockRes();
       await h(scan({ 'x-device-id': `device-${String(i).repeat(16)}`, 'x-forwarded-for': `203.0.113.${i + 1}` }), res);
       codes.push(res.code);
+      if (res.code === 429) expect(res.body.cap).toBe('server');
     }
     expect(codes).toEqual([200, 200, 429]);
     // The owner's code still skips it.
@@ -206,6 +208,23 @@ describe('access code as owner bypass', () => {
     const ok = mockRes();
     await createHandler(client)(scan(), ok);
     expect(ok.code).toBe(200);
+    err.mockRestore();
+  });
+
+  it('gives an unreadable answer back to the device but keeps it in the shared totals', async () => {
+    process.env.SCAN_DAILY_LIMIT = '1';
+    process.env.SCAN_DAILY_GLOBAL_LIMIT = '3';
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const cutOff = () =>
+      new Anthropic({ apiKey: 'k', fetch: async () => new Response(JSON.stringify({ ...message, stop_reason: 'max_tokens' }), { status: 200, headers: { 'content-type': 'application/json' } }) });
+    const answers = [];
+    for (let i = 0; i < 4; i++) {
+      const res = mockRes();
+      await createHandler(cutOff)(scan(), res);
+      answers.push([res.code, res.body.error, res.body.cap]);
+    }
+    const unreadable = [502, 'unreadable', undefined];
+    expect(answers).toEqual([unreadable, unreadable, unreadable, [429, 'limit', 'server']]);
     err.mockRestore();
   });
 
