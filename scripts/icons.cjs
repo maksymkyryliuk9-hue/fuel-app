@@ -12,6 +12,15 @@ for (const [name, size, pad] of out) {
   await p.setContent(`<html><body style="margin:0">${svg(pad).replace('<svg ', `<svg width="${size}" height="${size}" `)}</body></html>`);
   await p.screenshot({ path: `public/icons/${name}`, omitBackground: false });
 }
+
+// iOS app: icon and launch image. Both are opaque, because Apple rejects icons with transparency.
+const IOS = 'ios/App/App/Assets.xcassets';
+await p.setViewportSize({ width: 1024, height: 1024 });
+await p.setContent(`<html><body style="margin:0">${svg(18).replace('<svg ', '<svg width="1024" height="1024" ')}</body></html>`);
+await p.screenshot({ path: `${IOS}/AppIcon.appiconset/AppIcon-512@2x.png` });
+await p.setViewportSize({ width: 2732, height: 2732 });
+await p.setContent(`<html><body style="margin:0;background:#0b0b0c;display:grid;place-items:center;height:100vh">${svg(18).replace('<svg ', '<svg width="640" height="640" ')}</body></html>`);
+for (const n of ['', '-1', '-2']) await p.screenshot({ path: `${IOS}/Splash.imageset/splash-2732x2732${n}.png` });
 await b.close();
 console.log('icons ok');
 })();

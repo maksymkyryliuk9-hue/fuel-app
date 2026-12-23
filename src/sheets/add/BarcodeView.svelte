@@ -8,6 +8,7 @@
   import { lookupBarcode } from '../../lib/api.js';
   import { startScan, decodeImage, cameraAvailable, warmUp } from '../../lib/barcode.js';
   import { normaliseGtin } from '../../lib/gtin.js';
+  import { isNative, nativePhoto } from '../../lib/native.js';
 
   let { log, added, go, errorText } = $props();
   const int = (n) => fmt().int(n);
@@ -75,10 +76,29 @@
     }
   }
 
-  async function onPhoto(e) {
+  async function takePhoto() {
+    if (!isNative()) return photoInput.click();
+    // Let go of the live camera first, so the phone's camera screen can use it.
+    stopCamera();
+    phase = 'nocamera';
+    try {
+      const file = await nativePhoto('camera');
+      if (gone) return;
+      if (file) await readPhoto(file);
+      else startCamera();
+    } catch (err) {
+      if (err?.code === 'camera_denied') phase = 'denied';
+      else message = errorText(err);
+    }
+  }
+
+  function onPhoto(e) {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
-    if (!file) return;
+    if (file) readPhoto(file);
+  }
+
+  async function readPhoto(file) {
     stopCamera();
     message = '';
     try {
@@ -176,7 +196,7 @@
 {#if phase !== 'found' && phase !== 'looking'}
   <div class="fallbacks">
     <input bind:this={photoInput} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onchange={onPhoto} />
-    <button class="btn" onclick={() => photoInput.click()}><Icon name="camera" size={18} />{t('bc.photo')}</button>
+    <button class="btn" onclick={takePhoto}><Icon name="camera" size={18} />{t('bc.photo')}</button>
     <form class="typed" onsubmit={submitTyped}>
       <label class="sr-only" for="bc-number">{t('bc.number')}</label>
       <input id="bc-number" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="search" placeholder={t('bc.numberPh')} bind:value={typed} />

@@ -15,7 +15,7 @@ Formulas follow the nutrition system reference: BMR = average of Mifflin-St Jeor
 
 ## Data and privacy
 
-Your log is stored only in the browser's storage on your phone. The app sends data out in two cases:
+Your log is stored only in the browser's storage on your phone. In the iPhone app it is stored in the app's files instead, which phone backups such as iCloud include. The app sends data out in two cases:
 
 - **Photo scans** (to `/api/analyze`, then Anthropic): the resized photo, the app language, the chosen store and the food memory, which is up to 30 usual products and 15 recent corrections built from the log (`src/lib/memory.js`). Clarify also sends the note and the earlier estimate.
 - **Catalogue searches and barcode lookups** (to `/api/catalogue`, then Open Food Facts): the search words and store, or the barcode number.
@@ -54,11 +54,27 @@ No access code or API key is needed in the app: it uses the server's `ANTHROPIC_
 | `CATALOGUE_MINUTE_LIMIT` / `CATALOGUE_MINUTE_IP_LIMIT` | no | Catalogue searches per minute per device (default 60) and per IP (default 300). |
 | `CORS_ORIGINS` | no | Extra comma-separated origins allowed to call `/api/analyze`. The native app's `capacitor://localhost` and `https://localhost` are always allowed. |
 
-For a native build, set `VITE_API_BASE` to the deployed URL (e.g. `https://your-app.vercel.app`) at build time; the web app leaves it empty and calls its own origin.
+The iPhone app's build sets `VITE_API_BASE` to the deployed URL (see below); the web app leaves it empty and calls its own origin.
 
 ## Install on a phone
 
 Open the deployed URL in Safari → Share → **Add to Home Screen** (Android: Chrome menu → Install app). It opens full-screen and works offline for everything except scanning and catalogue search.
+
+## iPhone app
+
+`ios/` is a [Capacitor](https://capacitorjs.com) project that wraps this web app. After any change to the web code or plugins:
+
+```bash
+npm run ios:sync   # needs Node 24+, works without a Mac
+```
+
+The app talks to https://fuel-application.vercel.app unless `VITE_API_BASE` names another server.
+
+Building and signing the app needs macOS with Xcode 27+ (open `ios/App/App.xcodeproj`), and `npm ci` plus the command above must run first, because Xcode compiles the plugins from `node_modules`.
+
+What differs from the web app (`src/lib/native.js`, `src/lib/nativeStorage.js`): data lives in two alternating files in the app's Documents folder, so it is part of the phone's backups; photos come from the native camera and library; backups go through the share sheet, and the temporary copy is deleted afterwards; logging food gives a light tap; there is no service worker and no access code field. Barcode scanning uses the same scanner as the web app.
+
+The bundle ID `app.fueltracker.ios` is a placeholder. Set the final one in `capacitor.config.json` and in the Xcode project (`PRODUCT_BUNDLE_IDENTIFIER`, twice) before registering the app with Apple; it can't change after that. The icon and launch image come from `scripts/icons.cjs`.
 
 ## Develop
 
@@ -68,6 +84,7 @@ npm test            # formulas, translations, server functions
 npm run build
 node scripts/serve.js   # serves dist/ and api/ on http://localhost:8787
 node test/e2e.cjs       # phone-sized browser run-through (needs the server above)
+node test/e2e-native.cjs   # the iPhone app's own paths, against a simulated native bridge
 ```
 
 Built with Svelte 5 and Vite. Screens stay mounted and update only the values that change; count-ups write to their own text node and charts animate with CSS transforms.
