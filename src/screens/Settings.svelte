@@ -2,7 +2,7 @@
   import Screen from '../components/Screen.svelte';
   import Seg from '../components/Seg.svelte';
   import Icon from '../components/Icon.svelte';
-  import { db, exportBackup, importBackup, eraseAll, forgetMemory, VERSION } from '../lib/store.svelte.js';
+  import { db, exportBackup, importBackup, eraseAll, forgetMemory, clearMemory, VERSION } from '../lib/store.svelte.js';
   import { t, fmt, toast, osReducedMotion, openSheet } from '../lib/ui.svelte.js';
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
@@ -51,11 +51,9 @@
   let showAllUsual = $state(false);
   const usualShown = $derived(showAllUsual ? memory.usual : memory.usual.slice(0, 6));
 
-  function clearMemory() {
+  function doClearMemory() {
     if (!confirm(t('memory.clearConfirm'))) return;
-    const { products, notes } = memory.all;
-    for (const code of products) forgetMemory('products', code);
-    for (const id of notes) forgetMemory('notes', id);
+    clearMemory();
     toast(t('memory.cleared'));
   }
 
@@ -188,7 +186,7 @@
         {/if}
       {/if}
       {#if memory.usual.length || memory.corrections.length}
-        <button class="btn small danger" onclick={clearMemory}>{t('memory.clear')}</button>
+        <button class="btn small danger" onclick={doClearMemory}>{t('memory.clear')}</button>
       {/if}
     </div>
   </section>

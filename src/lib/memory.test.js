@@ -43,17 +43,22 @@ describe('food memory', () => {
     expect(m.corrections.map((c) => c.id)).toEqual(['p2']);
   });
 
-  it('clears everything it has learned, not only the items that fit in the list', () => {
+  it('clears everything logged so far, not only the items that fit in the list', () => {
     const many = {
       '2026-12-01': Array.from({ length: MAX_USUAL + 10 }, (_, i) => cat('c' + i, 'code' + i, 'Product ' + i, 100)),
-      '2026-12-02': Array.from({ length: MAX_CORRECTIONS + 5 }, (_, i) => ({ id: 'n' + i, source: 'photo', name: 'Meal ' + i, qty: 1, clarify: 'note' }))
+      '2026-12-02': Array.from({ length: MAX_CORRECTIONS + 5 }, (_, i) => ({ id: 'n' + i, at: 1000, source: 'photo', name: 'Meal ' + i, qty: 1, clarify: 'note' }))
     };
-    const before = buildMemory(many, { products: ['code0'], notes: [] }, TODAY);
-    expect(before.usual).toHaveLength(MAX_USUAL);
-    expect(before.corrections).toHaveLength(MAX_CORRECTIONS);
-    const after = buildMemory(many, { products: ['code0', ...before.all.products], notes: before.all.notes }, TODAY);
-    expect(after.usual).toEqual([]);
-    expect(after.corrections).toEqual([]);
+    expect(buildMemory(many, {}, TODAY).usual).toHaveLength(MAX_USUAL);
+    expect(buildMemory(many, {}, TODAY).corrections).toHaveLength(MAX_CORRECTIONS);
+    expect(buildMemory(many, { clearedAt: 1000 }, TODAY)).toEqual({ usual: [], corrections: [] });
+  });
+
+  it('learns again from what is logged after a clear, but keeps single products forgotten', () => {
+    const after = { ...days, '2026-12-03': [{ ...cat('x', '1', 'Ribeye', 300), at: 1001 }, { ...cat('y', '2', 'Sirloin', 250), at: 1001 }] };
+    const m = buildMemory(after, { products: ['2'], clearedAt: 1000 }, TODAY);
+    expect(m.usual).toHaveLength(1);
+    expect(m.usual[0]).toMatchObject({ name: 'Ribeye', count: 1, typical: 300 });
+    expect(m.corrections).toEqual([]);
   });
 
   it('sends only what the server needs', () => {
