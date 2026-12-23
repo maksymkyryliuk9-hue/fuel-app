@@ -53,9 +53,9 @@
   const int = (n) => fmt().int(n);
 
   function logSaved(m) {
-    const n = logItems(ui.date, meal, m.items);
+    const logged = logItems(ui.date, meal, m.items);
     touchSaved(m.id);
-    addedMany(n);
+    addedMany(logged);
   }
 
   function addProduct(p, grams) {

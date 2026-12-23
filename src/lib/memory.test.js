@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildMemory, memoryPayload, guessSummary, MAX_USUAL, MAX_CORRECTIONS } from './memory.js';
+import { buildMemory, correctionKeys, memoryPayload, guessSummary, MAX_USUAL, MAX_CORRECTIONS } from './memory.js';
 
 const prod = (code, name, kcal = 200) => ({ code, name, brand: 'B', per100: { kcal, p: 20, c: 0, f: 10 } });
 const cat = (id, code, name, qty, store = 'Lidl IE') => ({ id, source: 'catalogue', product: prod(code, name), store, qty, unit: 'g' });
@@ -59,6 +59,23 @@ describe('food memory', () => {
     expect(m.usual).toHaveLength(1);
     expect(m.usual[0]).toMatchObject({ name: 'Ribeye', count: 1, typical: 300 });
     expect(m.corrections).toEqual([]);
+  });
+
+  it('learns a removed product again from what is logged after its removal', () => {
+    const logs = { '2026-12-03': [{ ...cat('x', '1', 'Ribeye', 300), at: 900 }, { ...cat('y', '1', 'Ribeye', 200), at: 1001 }] };
+    expect(buildMemory(logs, { products: [{ key: '1', at: 1000 }] }, TODAY).usual).toMatchObject([{ count: 1, typical: 200 }]);
+    expect(buildMemory(logs, { products: [{ key: '1', at: 1001 }] }, TODAY).usual).toEqual([]);
+  });
+
+  it('counts repeated copies of one adjusted meal as one correction, removed together', () => {
+    const steak = (id, at, more = {}) => ({ id, at, source: 'photo', name: 'Steak', qty: 1.5, ...more });
+    const logs = { '2026-12-01': [steak('a', 1, { clarify: 'with butter', guess: 'Steak ~180 g' })], '2026-12-02': [steak('b', 2)], '2026-12-03': [steak('c', 3), steak('d', 4, { qty: 2 })] };
+    const { corrections } = buildMemory(logs, {}, TODAY);
+    expect(corrections.map((c) => [c.portion, c.note, c.date])).toEqual([[1.5, 'with butter', '2026-12-03'], [2, '', '2026-12-03']]);
+    const hidden = { notes: correctionKeys(corrections[0]).map((key) => ({ key, at: 10 })) };
+    expect(buildMemory(logs, hidden, TODAY).corrections.map((c) => c.portion)).toEqual([2]);
+    logs['2026-12-03'].push(steak('e', 11));
+    expect(buildMemory(logs, hidden, TODAY).corrections.map((c) => c.portion)).toEqual([2, 1.5]);
   });
 
   it('sends only what the server needs', () => {

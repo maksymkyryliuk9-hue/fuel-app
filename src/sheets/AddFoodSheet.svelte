@@ -9,7 +9,7 @@
   import BarcodeView from './add/BarcodeView.svelte';
   import PhotoView from './add/PhotoView.svelte';
   import QuickView from './add/QuickView.svelte';
-  import { db, addItem } from '../lib/store.svelte.js';
+  import { db, addItem, unlogItems } from '../lib/store.svelte.js';
   import { ui, t, toast, closeSheet } from '../lib/ui.svelte.js';
   import { mealFor, nowHM } from '../lib/dates.js';
 
@@ -50,9 +50,9 @@
     if (close) closeSheet();
   }
 
-  /** Several foods at once (saved meal, repeat of yesterday): confirm and close. */
-  function addedMany(n) {
-    toast(t('add.addedMany', { items: t('pl.items', { n }), meal: t('meal.' + meal) }));
+  /** Several foods at once (saved meal, repeat of yesterday): confirm and close. `logged` is what logItems returned. */
+  function addedMany(logged) {
+    toast(t('add.addedMany', { items: t('pl.items', { n: logged.ids.length }), meal: t('meal.' + meal) }), { undo: () => unlogItems(logged) });
     closeSheet();
   }
 
