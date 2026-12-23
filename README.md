@@ -72,6 +72,8 @@ The app talks to https://fuel-application.vercel.app unless `VITE_API_BASE` name
 
 Building and signing the app needs macOS with Xcode 27+ (open `ios/App/App.xcodeproj`), and `npm ci` plus the command above must run first, because Xcode compiles the plugins from `node_modules`.
 
+Pull requests that touch the app are compiled and started in the simulator on GitHub's Mac runners (`.github/workflows/ios.yml`). That needs no Apple account.
+
 What differs from the web app (`src/lib/native.js`, `src/lib/nativeStorage.js`): data lives in two alternating files in the app's Documents folder, so it is part of the phone's backups; photos come from the native camera and library; backups go through the share sheet, and the temporary copy is deleted afterwards; logging food gives a light tap; there is no service worker and no access code field. Barcode scanning uses the same scanner as the web app.
 
 The bundle ID `app.fueltracker.ios` is a placeholder. Set the final one in `capacitor.config.json` and in the Xcode project (`PRODUCT_BUNDLE_IDENTIFIER`, twice) before registering the app with Apple; it can't change after that. The icon and launch image come from `scripts/icons.cjs`.
