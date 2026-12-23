@@ -10,6 +10,9 @@ export const FIELDS = {
   offSteps: { label: 'stats.offSteps', unit: 'stats.unit.steps', step: 500, min: 0, max: 30000, dp: 0, presets: [3000, 5000, 7000, 10000] }
 };
 
+// Grams or millilitres of one food: the same limits when logging it and when editing it.
+export const AMOUNT = { min: 1, max: 3000 };
+
 export function roundTo(v, step) {
   const r = Math.round(v / step) * step;
   return Number(r.toFixed(4));

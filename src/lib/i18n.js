@@ -177,6 +177,9 @@ const en = {
   'editor.weightLogs': 'Saving also logs today’s weigh-in.',
   'editor.weighIn': 'Weigh-in',
   'editor.deleteItem': 'Remove from log',
+  'editor.removed': 'Removed {name}',
+  'editor.inputName': '{what}, {unit}',
+  'editor.onePortion': 'The numbers above are for one portion (×1).',
 
   'week.last7': 'Last 7 days',
   'week.dailyAvg': 'Daily average',
@@ -225,7 +228,15 @@ const en = {
   'add.protein': 'Protein (g)',
   'add.carbs': 'Carbs (g)',
   'add.fat': 'Fat (g)',
-  'add.kcalAuto': '{kcal} kcal from macros',
+  'add.kcalAuto': 'Counts as {kcal} kcal, worked out from the macros.',
+  'add.kcalField': 'Calories (optional)',
+  'add.kcalTyped': 'Counts as {kcal} kcal, as you typed.',
+  'add.kcalMacros': 'The macros add up to {kcal} kcal.',
+  'add.badNumber': '{field}: enter a number from {min} to {max}.',
+  'add.needEnergy': 'Enter the calories, or at least one macro.',
+  'add.needName': 'Give the food a name.',
+  'add.draftKept': 'Kept from last time',
+  'add.clear': 'Clear',
   'add.howMuch': 'How much?',
   'add.shopAt': 'Where the food is from',
   'add.clarify': 'Clarify',
@@ -272,7 +283,7 @@ const en = {
   'add.tile.photo': 'Photo',
   'add.tile.photoSub': 'AI reads your plate',
   'add.tile.quick': 'Quick add',
-  'add.tile.quickSub': 'Type the macros',
+  'add.tile.quickSub': 'Type calories or macros',
   'add.repeat': 'Repeat yesterday’s {meal}',
   'add.mealSum': '{items} · {kcal} kcal · {p} g protein',
   'add.addedMany': 'Added {items} to {meal}',
@@ -611,6 +622,9 @@ const ru = {
   'editor.weightLogs': 'Сохранение также запишет сегодняшнее взвешивание.',
   'editor.weighIn': 'Взвешивание',
   'editor.deleteItem': 'Удалить из дневника',
+  'editor.removed': 'Удалено: {name}',
+  'editor.inputName': '{what}, {unit}',
+  'editor.onePortion': 'Значения выше указаны для одной порции (×1).',
 
   'week.last7': 'Последние 7 дней',
   'week.dailyAvg': 'В среднем за день',
@@ -659,7 +673,15 @@ const ru = {
   'add.protein': 'Белки (г)',
   'add.carbs': 'Углеводы (г)',
   'add.fat': 'Жиры (г)',
-  'add.kcalAuto': '{kcal} ккал по БЖУ',
+  'add.kcalAuto': 'Будет учтено {kcal} ккал, по БЖУ.',
+  'add.kcalField': 'Калории (необязательно)',
+  'add.kcalTyped': 'Будет учтено {kcal} ккал, как вы ввели.',
+  'add.kcalMacros': 'По БЖУ выходит {kcal} ккал.',
+  'add.badNumber': '{field}: введите число от {min} до {max}.',
+  'add.needEnergy': 'Введите калории или хотя бы одно значение БЖУ.',
+  'add.needName': 'Введите название.',
+  'add.draftKept': 'Сохранено с прошлого раза',
+  'add.clear': 'Очистить',
   'add.howMuch': 'Сколько?',
   'add.shopAt': 'Где куплены продукты',
   'add.clarify': 'Уточнить',
@@ -706,7 +728,7 @@ const ru = {
   'add.tile.photo': 'Фото',
   'add.tile.photoSub': 'ИИ разберёт тарелку',
   'add.tile.quick': 'Вручную',
-  'add.tile.quickSub': 'Ввести БЖУ',
+  'add.tile.quickSub': 'Ввести калории или БЖУ',
   'add.repeat': 'Повторить «{meal}» за вчера',
   'add.mealSum': '{items} · {kcal} ккал · белок {p} г',
   'add.addedMany': 'Добавлено в «{meal}»: {items}',
@@ -887,16 +909,23 @@ export function translate(lang, key, vars = {}) {
   return s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] !== undefined ? vars[k] : `{${k}}`));
 }
 
+/** Macros in the order people expect: protein, carbs, fat in English; protein, fat, carbs (Б · Ж · У) in Russian. */
+export function macroOrder(lang) {
+  return lang === 'ru' ? ['protein', 'fat', 'carbs'] : ['protein', 'carbs', 'fat'];
+}
+
 export function makeFormat(lang) {
   const loc = LOCALES[lang] || 'en-IE';
   const int = new Intl.NumberFormat(loc, { maximumFractionDigits: 0 });
   const one = new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const two = new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const portion = new Intl.NumberFormat(loc, { maximumFractionDigits: 2 });
   const signed = (n, f) => (n > 0 ? '+' : n < 0 ? '−' : '±') + f.format(Math.abs(n));
   return {
     int: (n) => int.format(Math.round(n)),
     one: (n) => one.format(n),
     two: (n) => two.format(n),
+    portion: (n) => portion.format(n), // 1, 1.5, 1.33
     signedInt: (n) => signed(Math.round(n), int),
     signedOne: (n) => signed(n, one),
     signedTwo: (n) => signed(n, two),
