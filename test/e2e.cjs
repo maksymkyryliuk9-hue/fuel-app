@@ -265,6 +265,7 @@ const check = (name, ok, detail = '') => (results[name] = ok ? 'pass' : 'FAIL ' 
   // --- editor: typing, validation, discard, save ---
   await page.getByRole('tab', { name: 'Body & FFMI' }).click();
   await page.waitForTimeout(1400);
+  check('FFMI rating on the scale', (await page.locator('.scale .band').innerText()).toLowerCase() === 'above average');
   await page.screenshot({ path: `${OUT}/09-stats-body.png`, fullPage: true });
   await page.getByRole('button', { name: 'Edit: Weight' }).click();
   await page.waitForTimeout(500);

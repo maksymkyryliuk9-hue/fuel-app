@@ -252,7 +252,6 @@
 
       <h2 class="section rise" style="--i:10"><span class="num">03</span><span class="rule"></span><span>{t('stats.ffmiScale')}</span></h2>
       <section class="card rise" style="--i:10" aria-label="FFMI">
-        {#if db.setupDone}<div class="sticker"><b class="band">{t('band.' + band)}</b></div>{/if}
         <div class="card-body">
           <div class="row base under">
             <span class="num-xl hero"><CountUp value={ff.value} format={one} /></span>
@@ -262,7 +261,7 @@
             <div class="zones">
               {#each scale.bands as z, i (z.key)}<span style="left:{z.from * 100}%; width:calc({(z.to - z.from) * 100}% - 3px); background:var(--zone-{i + 1})"></span>{/each}
             </div>
-            <span class="mtrack" style="--x:{scale.at(ff.value)}"><span class="marker"></span></span>
+            <span class="mtrack" style="--x:{scale.at(ff.value)}"><span class="marker"></span><b class="band">{t('band.' + band)}</b></span>
           </div>
           <div class="ticks label">{#each scale.edges as n (n)}<span style="left:{scale.at(n) * 100}%">{toInput(n, 1, db.settings.lang)}</span>{/each}</div>
           <p class="note">{t('stats.ffmiNote.' + (p.sex === 'female' ? 'female' : 'male'))}</p>
@@ -329,15 +328,16 @@
   .tile { padding: 14px 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 20px; }
   .tv { font-size: 1.625em; }
   .tsub { font-size: 0.75em; color: var(--muted); }
-  .band { font-size: 0.9375em; text-transform: uppercase; }
-  .scale { position: relative; padding-top: 6px; }
+  .scale { position: relative; padding-top: calc(1.4em + 10px); }
   .zones { position: relative; height: 14px; }
   .zones span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
   /* The marker rides a full-width track so it can move with transform (no layout per frame). */
-  .mtrack { position: absolute; top: 0; left: 0; right: 0; height: 26px; pointer-events: none; transform: translateX(0); transition: transform 0.6s var(--ease) 0.1s; }
+  .mtrack { position: absolute; bottom: -6px; left: 0; right: 0; height: 26px; pointer-events: none; transform: translateX(0); transition: transform 0.6s var(--ease) 0.1s; }
   .scale:global(.in) .mtrack { transform: translateX(calc(var(--x) * 100%)); }
   .scale:global(.settled) .mtrack { transition: transform 0.45s var(--ease); }
   .marker { position: absolute; top: 0; left: -2px; width: 4px; height: 26px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 2px var(--bg); }
+  /* Slides back by its own width the further right the marker is, so it stays inside the card at both ends. */
+  .band { position: absolute; left: 0; bottom: calc(100% + 4px); transform: translateX(calc(var(--x) * -100%)); font-family: var(--label); font-size: 1em; line-height: 1.2; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; color: var(--accent); }
   .ticks { position: relative; height: 1.3em; margin-top: -6px; font-size: 0.75em; color: var(--muted); font-weight: 600; }
   .ticks span { position: absolute; transform: translateX(-50%); }
   .ticks span:first-child { transform: none; }
