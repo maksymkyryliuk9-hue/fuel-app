@@ -9,7 +9,7 @@
   import BarcodeView from './add/BarcodeView.svelte';
   import PhotoView from './add/PhotoView.svelte';
   import QuickView from './add/QuickView.svelte';
-  import { db, addItem, unlogItems } from '../lib/store.svelte.js';
+  import { addItem, unlogItems } from '../lib/store.svelte.js';
   import { ui, t, fmt, toast, closeSheet } from '../lib/ui.svelte.js';
   import { mealFor, nowHM, fromIso } from '../lib/dates.js';
   import { tapFeedback } from '../lib/native.js';
@@ -33,27 +33,12 @@
     barcode: { offline: 'bc.offline', timeout: 'bc.timeout', other: 'bc.down' }
   };
 
-  /** A message for a failed request. `from` is the view that made it: 'search', 'barcode' or 'photo'. */
-  function errorText(e, from = 'photo') {
+  /** A message for a failed lookup. `from` is the view that made it: 'search' or 'barcode'. */
+  function errorText(e, from) {
     const c = e?.code;
     const own = LOOKUP_ERRORS[from];
-    if (own && c !== 'limit') return t((c === 'network' ? own.offline : c === 'query_too_short' ? own.short : own[c]) || own.other);
-    if (c === 'offline' || c === 'network') return t('add.offline');
-    if (c === 'camera_denied') return t('add.cameraDenied');
-    if (c === 'not_configured') return t('add.notConfigured');
-    if (c === 'bad_key') return t('add.badKey');
-    if (c === 'no_credit') return t('add.noCredit');
-    if (c === 'access_code') return t('add.needCode');
-    if (c === 'limit' && e.data?.scope === 'catalogue') return t('add.limitSearch');
-    if (c === 'limit') return t('add.limitScan', { n: e.data?.limit ?? '', time: resetTime(e.data?.resetAt) });
-    return t('add.scanError');
-  }
-
-  /** When the free scans come back, in local time (the server resets at midnight UTC). */
-  function resetTime(at) {
-    const d = new Date(at);
-    if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleTimeString(db.settings.lang === 'ru' ? 'ru-RU' : 'en-IE', { hour: '2-digit', minute: '2-digit' });
+    if (c === 'limit') return t('add.limitSearch');
+    return t((c === 'network' ? own.offline : c === 'query_too_short' ? own.short : own[c]) || own.other);
   }
 
   function log(entry) {
@@ -103,7 +88,7 @@
     {:else if view === 'barcode'}
       <BarcodeView {log} {added} {go} {errorText} />
     {:else if view === 'photo'}
-      <PhotoView {log} {added} {errorText} />
+      <PhotoView {log} {added} />
     {:else}
       <QuickView {log} {added} />
     {/if}

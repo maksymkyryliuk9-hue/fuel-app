@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import { cors, guard, method, recordUsage, refund, RULES } from './_shared.js';
+import { cors, guard, method, recordUsage, refund, refundDevice, RULES } from './_shared.js';
 
 export const config = { maxDuration: 60 };
 
@@ -107,6 +107,13 @@ export function memoryContext(memory) {
 
 const clip = (v, n) => String(v).replace(/[\r\n]+/g, ' ').trim().slice(0, n);
 
+/** Error text for the logs. Some runtimes quote a malformed header, and with it the API key. */
+function safe(text) {
+  const key = (process.env.ANTHROPIC_API_KEY || '').trim();
+  const s = String(text ?? '');
+  return (key ? s.split(key).join('[key]') : s).replace(/sk-ant-[\w-]+/g, '[key]');
+}
+
 let client;
 function getClient() {
   // Trim stray spaces or line breaks that often sneak in when a key is pasted into a dashboard.
@@ -118,7 +125,10 @@ function getClient() {
 export function createHandler(clientFactory = getClient) {
   return async function handler(req, res) {
     if (cors(req, res) || !method(req, res, 'POST')) return;
-    if (!process.env.ANTHROPIC_API_KEY?.trim() && clientFactory === getClient) return res.status(503).json({ error: 'not_configured' });
+    if (!process.env.ANTHROPIC_API_KEY?.trim() && clientFactory === getClient) {
+      console.error('scan unavailable: ANTHROPIC_API_KEY is not set');
+      return res.status(503).json({ error: 'not_configured' });
+    }
 
     // Check the photo before the rate limit, so a bad upload doesn't use up one of the day's scans.
     const image = typeof req.body?.image === 'string' ? req.body.image : '';
@@ -158,16 +168,21 @@ export function createHandler(clientFactory = getClient) {
 
       // Check why the model stopped before reading the JSON: a refusal or a cut-off reply has none.
       if (response.stop_reason === 'refusal') return res.status(422).json({ error: 'refused' });
-      if (response.stop_reason !== 'end_turn') return res.status(502).json({ error: 'unreadable' });
+      const unreadable = async (why) => {
+        console.error('unreadable estimate:', why);
+        await refundDevice(req);
+        return res.status(502).json({ error: 'unreadable' });
+      };
+      if (response.stop_reason !== 'end_turn') return unreadable(`stopped by ${response.stop_reason}`);
       const text = response.content.find((b) => b.type === 'text')?.text ?? '';
       let json;
       try {
         json = JSON.parse(text);
       } catch {
-        return res.status(502).json({ error: 'unreadable' });
+        return unreadable('not JSON');
       }
       const checked = Estimate.safeParse(json);
-      if (!checked.success) return res.status(502).json({ error: 'unreadable' });
+      if (!checked.success) return unreadable('unexpected fields');
       const out = checked.data;
 
       const items = out.items
@@ -187,19 +202,21 @@ export function createHandler(clientFactory = getClient) {
       });
     } catch (e) {
       // Log the API's own error type and message (never the key) so Vercel's logs show the cause.
+      // The reply carries only a code: account details are for the owner, not for everyone who scans.
       // The photo never got analysed, so the scan shouldn't count against today's limit.
       await refund(req);
       if (e instanceof Anthropic.APIConnectionTimeoutError) {
         console.error('anthropic timeout after', Date.now() - started, 'ms');
         return res.status(504).json({ error: 'timeout' });
       }
-      if (e instanceof Anthropic.APIError) console.error('anthropic', e.status, e.error?.error?.type, e.error?.error?.message);
-      const detail = String(e?.error?.error?.message || '').slice(0, 200);
-      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key', status: 401, detail });
-      if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key', status: 403, detail });
+      if (e instanceof Anthropic.APIError) console.error('anthropic', e.status, e.error?.error?.type, safe(e.error?.error?.message || e.message));
+      else console.error('scan failed', safe(e?.message || e));
+      const detail = String(e?.error?.error?.message || '');
+      if (e instanceof Anthropic.AuthenticationError) return res.status(503).json({ error: 'bad_key' });
+      if (e instanceof Anthropic.PermissionDeniedError) return res.status(503).json({ error: 'bad_key' });
       if (e instanceof Anthropic.RateLimitError) return res.status(429).json({ error: 'busy' });
-      if (e instanceof Anthropic.BadRequestError && /credit|billing|balance/i.test(detail)) return res.status(402).json({ error: 'no_credit', detail });
-      if (e instanceof Anthropic.BadRequestError) return res.status(400).json({ error: 'bad_image', detail });
+      if (e instanceof Anthropic.BadRequestError && /credit|billing|balance/i.test(detail)) return res.status(402).json({ error: 'no_credit' });
+      if (e instanceof Anthropic.BadRequestError) return res.status(400).json({ error: 'bad_image' });
       if (e instanceof Anthropic.APIError) return res.status(502).json({ error: 'model_error' });
       return res.status(500).json({ error: 'server_error' });
     }

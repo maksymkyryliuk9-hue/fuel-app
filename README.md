@@ -39,7 +39,7 @@ Barcode scanning runs in the browser (`src/lib/barcode.js`): the built-in `Barco
 
 ### Limits and access
 
-Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. The owner's access code skips all limits.
+Every request carries an anonymous per-install ID (`x-device-id`, from `src/lib/device.js`). Photo scans are limited per device per day, with a looser per-IP backstop; catalogue searches per minute. A scan that fails on the server side (key, credit, model outage) is given back. If the model answered with something unusable, the device gets its scan back but the shared totals keep it, because the call was paid for. The owner's access code skips all limits.
 
 No access code or API key is needed in the app: it uses the server's `ANTHROPIC_API_KEY` from Vercel, and anyone with the app can scan, within the limits.
 
@@ -51,7 +51,7 @@ No access code or API key is needed in the app: it uses the server's `ANTHROPIC_
 
 | Name | Required | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, scanning shows "not set up yet". |
+| `ANTHROPIC_API_KEY` | for photo analysis | Your Anthropic API key. Without it, the app says photo scanning isn't available; the reason is in the function logs and at `/api/health`. |
 | `APP_ACCESS_CODE` (or `APP_ACCESS_KEY`) | optional | Optional owner passphrase. Enter the same code in the app under Settings → Data → For the app owner to skip all limits and read `/api/usage`. Nobody else needs it. |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | for public use | Added automatically when you connect Upstash Redis from the Vercel Marketplace. Holds the rate-limit counters and usage totals. |
 | `SCAN_DAILY_LIMIT` / `SCAN_DAILY_IP_LIMIT` / `SCAN_DAILY_GLOBAL_LIMIT` | no | Free photo scans per device per day (default 10), per IP (default 40) and for the whole server (default 500, so rotating device IDs can't run up your bill). Resets at midnight UTC. The owner's access code skips all of them. |

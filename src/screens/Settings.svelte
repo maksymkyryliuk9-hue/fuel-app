@@ -4,6 +4,7 @@
   import Icon from '../components/Icon.svelte';
   import { db, health, readBackup, eraseAll, forgetMemory, clearMemory, VERSION } from '../lib/store.svelte.js';
   import { t, fmt, toast, osReducedMotion, openSheet, unitLabel } from '../lib/ui.svelte.js';
+  import { discardScan } from '../lib/scan.svelte.js';
   import { buildMemory } from '../lib/memory.js';
   import { LANGS } from '../lib/i18n.js';
   import { isNative } from '../lib/native.js';
@@ -57,7 +58,9 @@
   }
 
   function doErase() {
-    if (confirm(t('settings.resetConfirm'))) eraseAll();
+    if (!confirm(t('settings.resetConfirm'))) return;
+    eraseAll();
+    discardScan();
   }
 </script>
 

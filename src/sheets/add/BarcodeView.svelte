@@ -95,7 +95,7 @@
       else startCamera();
     } catch (err) {
       if (err?.code === 'camera_denied') phase = 'denied';
-      else message = errorText(err);
+      else message = t('bc.badImage');
     }
   }
 

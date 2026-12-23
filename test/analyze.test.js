@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Anthropic from '@anthropic-ai/sdk';
 import { createHandler } from '../api/analyze.js';
 import { _resetMemory } from '../api/_shared.js';
@@ -178,5 +178,49 @@ describe('time limit on the deployed site', () => {
     await createHandler(clientWith(flaky))(req({ image: IMG }), res);
     expect(calls).toBe(2);
     expect(res.code).toBe(200);
+  });
+});
+
+describe('when the owner has something to fix', () => {
+  const KEY = 'sk-ant-secret-key-value-0123456789';
+  let err;
+  beforeEach(() => {
+    process.env.ANTHROPIC_API_KEY = KEY;
+    err = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    delete process.env.ANTHROPIC_API_KEY;
+    err.mockRestore();
+  });
+  const failing = (status, type, message) => () =>
+    new Anthropic({ apiKey: KEY, maxRetries: 0, fetch: async () => new Response(JSON.stringify({ type: 'error', error: { type, message } }), { status, headers: { 'content-type': 'application/json' } }) });
+  const run = async (handler) => {
+    const res = mockRes();
+    await handler(req({ image: IMG }), res);
+    return { ...res, logged: err.mock.calls.flat().join(' ') };
+  };
+
+  it.each([
+    [401, 'authentication_error', 'invalid x-api-key', 503, 'bad_key'],
+    [400, 'invalid_request_error', 'Your credit balance is too low', 402, 'no_credit']
+  ])('logs the cause of a %s and answers with a code only', async (status, type, message, code, error) => {
+    const res = await run(createHandler(failing(status, type, message)));
+    expect(res.code).toBe(code);
+    expect(res.body).toEqual({ error });
+    expect(res.logged).toContain(message);
+  });
+
+  it('logs a missing key', async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    const res = await run(createHandler());
+    expect(res.body).toEqual({ error: 'not_configured' });
+    expect(res.logged).toContain('ANTHROPIC_API_KEY is not set');
+  });
+
+  it('keeps the key out of the logs even when an error quotes it', async () => {
+    const res = await run(createHandler(() => { throw new Error(`"${KEY}" is an invalid header value`); }));
+    expect(res.body).toEqual({ error: 'server_error' });
+    expect(res.logged).toContain('invalid header value');
+    expect(res.logged).not.toContain('secret-key');
   });
 });
